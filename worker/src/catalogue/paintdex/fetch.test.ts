@@ -78,4 +78,60 @@ describe("fetchPaintdexSnapshot", () => {
     const routes = { ...base, "https://api.github.com/repos/s10-steve/paintdex/git/ref/heads/main": null };
     await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/unexpected commit response/);
   });
+
+  it("rejects an aggregate snapshot larger than the total byte budget", async () => {
+    // 7 brand files, each one record padded to just under the per-response 5 MB cap;
+    // individually fine, but their sum crosses the 32 MB aggregate cap.
+    const junk = "x".repeat(4_900_000);
+    const names = Array.from({ length: 7 }, (_, i) => `brand-${i}.json`);
+    const routes: Record<string, unknown> = {
+      ...base,
+      [`https://api.github.com/repos/s10-steve/paintdex/contents/data/paints?ref=${SHA}`]: names.map((name) => ({ name, type: "file" })),
+    };
+    for (const name of names) {
+      routes[`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/${name}`] = [{ ...paint, junk }];
+    }
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/Paintdex: snapshot larger than 33554432 bytes/);
+  });
+
+  it("fails a whole run when a brand file is not a JSON array", async () => {
+    const routes = { ...base, [`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/army-painter.json`]: { nope: true } };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/army-painter\.json is not a JSON array/);
+  });
+
+  it("rejects a brand file with more items than the per-file limit", async () => {
+    const many = Array.from({ length: 20_001 }, (_, i) => ({ ...paint, id: `army-painter-${i}` }));
+    const routes = { ...base, [`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/army-painter.json`]: many };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/army-painter\.json has 20001 items; limit is 20000/);
+  });
+
+  it("refuses a snapshot whose running record total exceeds MAX_RECORDS", async () => {
+    const perFile = Array.from({ length: 20_000 }, (_, i) => ({ ...paint, id: `army-painter-${i}` }));
+    const names = ["brand-a.json", "brand-b.json", "brand-c.json"];
+    const routes: Record<string, unknown> = {
+      ...base,
+      [`https://api.github.com/repos/s10-steve/paintdex/contents/data/paints?ref=${SHA}`]: names.map((name) => ({ name, type: "file" })),
+    };
+    for (const name of names) {
+      routes[`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/${name}`] = perFile;
+    }
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/Paintdex: more than 50000 records; refusing/);
+  });
+
+  it("refuses a snapshot whose error ratio is too high", async () => {
+    const bad = Array.from({ length: 20 }, (_, i) => ({ ...paint, id: `army-painter-${i}`, hex: "red" }));
+    const routes = { ...base, [`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/army-painter.json`]: bad };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/Paintdex: 20 of 20 records invalid; refusing/);
+  });
+
+  it("rejects a listed .json file name that fails the file-name pattern instead of dropping it", async () => {
+    const routes = {
+      ...base,
+      [`https://api.github.com/repos/s10-steve/paintdex/contents/data/paints?ref=${SHA}`]: [
+        { name: "army-painter.json", type: "file" },
+        { name: "Bad Name!.json", type: "file" },
+      ],
+    };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/unexpected paint file name/);
+  });
 });
