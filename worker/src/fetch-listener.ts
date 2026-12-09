@@ -596,5 +596,7 @@ function handleCatalogueSync(payload: string): void {
     return;
   }
   // Not under the TDLib mutex: catalogue sync never touches Telegram.
-  void runPaintdexSync({ trigger: "manual", dryRun: parsed.request.dryRun });
+  runPaintdexSync({ trigger: "manual", dryRun: parsed.request.dryRun }).catch((err) =>
+    log.error({ err }, "Catalogue sync failed"),
+  );
 }

@@ -73,4 +73,9 @@ describe("fetchPaintdexSnapshot", () => {
     };
     await expect(fetchPaintdexSnapshot(f)).rejects.toThrow(/git\/ref\/heads\/main → fetch failed/);
   });
+
+  it("rejects a null commit ref response", async () => {
+    const routes = { ...base, "https://api.github.com/repos/s10-steve/paintdex/git/ref/heads/main": null };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/unexpected commit response/);
+  });
 });

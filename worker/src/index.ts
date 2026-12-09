@@ -7,6 +7,7 @@ import { recoverIncompleteUploads } from "./recovery.js";
 import { startScheduler, stopScheduler } from "./scheduler.js";
 import { startFetchListener, stopFetchListener } from "./fetch-listener.js";
 import { startCatalogueScheduler, stopCatalogueScheduler } from "./catalogue/schedule.js";
+import { markStaleCatalogueRunsFailed } from "./catalogue/run.js";
 import { db, pool } from "./db/client.js";
 
 const log = logger.child({ module: "main" });
@@ -27,6 +28,11 @@ async function main(): Promise<void> {
   // Clean up stale state
   await cleanupTempDir();
   await markStaleRunsAsFailed();
+  try {
+    await markStaleCatalogueRunsFailed();
+  } catch (err) {
+    log.error({ err }, "Failed to clean up stale catalogue sync runs (non-fatal)");
+  }
 
   // Release any advisory locks orphaned by a previous worker instance.
   // When Docker kills a container, PostgreSQL may keep the session alive
@@ -62,9 +68,12 @@ async function main(): Promise<void> {
   // Start the fetch listener (pg_notify for on-demand channel fetching)
   await startFetchListener();
 
+  // Start the catalogue scheduler before the (potentially hours-long) Telegram
+  // scheduler cycle, so the daily Paintdex timer isn't delayed by it.
+  startCatalogueScheduler();
+
   // Start the scheduler
   await startScheduler();
-  startCatalogueScheduler();
 }
 
 // Graceful shutdown

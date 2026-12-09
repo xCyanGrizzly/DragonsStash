@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { db, tryAcquireLock, releaseLock } = vi.hoisted(() => ({
   db: {
     catalogueSource: { upsert: vi.fn() },
-    catalogueSyncRun: { create: vi.fn(), update: vi.fn() },
+    catalogueSyncRun: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     sourceRecord: { findMany: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -14,7 +14,7 @@ const { db, tryAcquireLock, releaseLock } = vi.hoisted(() => ({
 vi.mock("../db/client.js", () => ({ db, pool: {} }));
 vi.mock("../db/locks.js", () => ({ tryAcquireLock, releaseLock }));
 
-import { runPaintdexSync } from "./run.js";
+import { runPaintdexSync, markStaleCatalogueRunsFailed } from "./run.js";
 
 const paint = { id: "army-painter-x", name: "X", brand: "Army Painter", range: "Warpaints", type: "opaque" as const, hex: "#000000", code: null, discontinued: false, metallic: false };
 const snapshot = { ref: "a".repeat(40), paints: [paint], ranges: [], errors: [] };
@@ -53,5 +53,23 @@ describe("runPaintdexSync", () => {
       expect.objectContaining({ data: expect.objectContaining({ status: "FAILED", errorMessage: "HTTP 503" }) }),
     );
     expect(releaseLock).toHaveBeenCalledWith("catalogue:paintdex");
+  });
+
+  it("returns a FAILED-safe result when releaseLock rejects", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    releaseLock.mockRejectedValueOnce(new Error("connection already released"));
+    const res = await runPaintdexSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => snapshot });
+    expect(res.status).toBe("SUCCEEDED");
+  });
+});
+
+describe("markStaleCatalogueRunsFailed", () => {
+  it("marks RUNNING runs FAILED and returns the count", async () => {
+    db.catalogueSyncRun.updateMany.mockResolvedValue({ count: 2 });
+    const count = await markStaleCatalogueRunsFailed();
+    expect(db.catalogueSyncRun.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "RUNNING" } }),
+    );
+    expect(count).toBe(2);
   });
 });

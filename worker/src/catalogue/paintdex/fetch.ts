@@ -69,8 +69,8 @@ async function getJson(fetchImpl: FetchLike, url: string): Promise<unknown> {
  * so a partial download can never look like paints disappearing upstream.
  */
 export async function fetchPaintdexSnapshot(fetchImpl: FetchLike = fetch): Promise<PaintdexSnapshot> {
-  const refResponse = (await getJson(fetchImpl, `${API}/git/ref/heads/main`)) as { object?: { sha?: unknown } };
-  const sha = refResponse.object?.sha;
+  const refResponse = (await getJson(fetchImpl, `${API}/git/ref/heads/main`)) as { object?: { sha?: unknown } } | null;
+  const sha = refResponse?.object?.sha;
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
     throw new Error("Paintdex: unexpected commit response");
   }

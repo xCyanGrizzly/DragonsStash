@@ -84,6 +84,23 @@ export async function runPaintdexSync(
     }
     return { status: "FAILED", runId, error: message };
   } finally {
-    await releaseLock(LOCK_KEY);
+    try {
+      await releaseLock(LOCK_KEY);
+    } catch (err) {
+      log.error({ err }, "Could not release catalogue lock");
+    }
   }
+}
+
+/**
+ * Mark any CatalogueSyncRun left RUNNING as FAILED. Safe to call unconditionally at
+ * worker startup: only one worker process runs, so a RUNNING row at startup can only
+ * mean the previous process died mid-sync, never a sync actually in progress.
+ */
+export async function markStaleCatalogueRunsFailed(): Promise<number> {
+  const result = await db.catalogueSyncRun.updateMany({
+    where: { status: "RUNNING" },
+    data: { status: "FAILED", finishedAt: new Date(), errorMessage: "Interrupted (worker restarted)" },
+  });
+  return result.count;
 }
