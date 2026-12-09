@@ -27,6 +27,31 @@ describe("parsePaintdexFile", () => {
     expect(r.paints).toEqual([]);
     expect(r.errors).toEqual([{ file: "f.json", id: null, message: "file is not a JSON array" }]);
   });
+
+  it("skips a record with hostile type, without throwing", () => {
+    const r = parsePaintdexFile([good, { ...good, id: "hostile", type: { toString: 1 } }], "f.json");
+    expect(r.paints).toHaveLength(1);
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0].message).toMatch(/type/);
+  });
+
+  it("accepts lowercase hex and returns it uppercase", () => {
+    const r = parsePaintdexFile([{ ...good, hex: "#a32f26" }], "f.json");
+    expect(r.paints[0].hex).toBe("#A32F26");
+    expect(r.errors).toEqual([]);
+  });
+
+  it("rejects a brand that slugifies to empty or too long", () => {
+    const r = parsePaintdexFile([{ ...good, brand: "???" }], "f.json");
+    expect(r.paints).toHaveLength(0);
+    expect(r.errors[0].message).toBe("invalid brand");
+  });
+
+  it("reports an error with id: null when id doesn't match ID_RE", () => {
+    const r = parsePaintdexFile([{ ...good, id: "BAD ID!!" }], "f.json");
+    expect(r.paints).toHaveLength(0);
+    expect(r.errors).toEqual([{ file: "f.json", id: null, message: expect.stringContaining("invalid id") }]);
+  });
 });
 
 describe("parsePaintdexRanges", () => {
@@ -40,5 +65,39 @@ describe("parsePaintdexRanges", () => {
 
   it("throws when the ranges object is missing", () => {
     expect(() => parsePaintdexRanges({})).toThrow(/ranges/);
+  });
+
+  it("skips an entry with an invalid slug", () => {
+    const ranges = parsePaintdexRanges({
+      ranges: { "Army Painter": { Good: { slug: "good", line: null, format: null, defaultType: "opaque" }, Bad: { slug: "Not A Slug!!", line: null, format: null, defaultType: "opaque" } } },
+      exceptions: {},
+    });
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].name).toBe("Good");
+  });
+
+  it("trims brand and range names", () => {
+    const ranges = parsePaintdexRanges({
+      ranges: { " Pad ": { " Pad ": { slug: "pad", line: null, format: null } } },
+      exceptions: {},
+    });
+    expect(ranges).toEqual([{ brand: "Pad", name: "Pad", slug: "pad", line: null, format: null, discontinued: false }]);
+  });
+
+  it("nulls a format longer than 32 chars", () => {
+    const ranges = parsePaintdexRanges({
+      ranges: { "Brand": { "Range": { slug: "range", line: "line", format: "a".repeat(40) } } },
+      exceptions: {},
+    });
+    expect(ranges[0].format).toBeNull();
+  });
+
+  it("skips a non-object def without throwing", () => {
+    const ranges = parsePaintdexRanges({
+      ranges: { "Brand": { "Good": { slug: "good" }, "Bad": null } },
+      exceptions: {},
+    });
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].name).toBe("Good");
   });
 });

@@ -28,6 +28,10 @@ export function planImport<T extends { externalId: string; contentHash: string }
   const keep = opts.keep ?? new Set<string>();
   const minRatio = opts.minRatio ?? 0.5;
 
+  if (!Number.isFinite(minRatio) || minRatio <= 0 || minRatio > 1) {
+    throw new ImportGuardError("minRatio must be in (0, 1]");
+  }
+
   const seen = new Set<string>();
   for (const r of incoming) {
     if (seen.has(r.externalId)) throw new ImportGuardError(`duplicate external id in snapshot: ${r.externalId}`);
@@ -35,10 +39,8 @@ export function planImport<T extends { externalId: string; contentHash: string }
   }
 
   const active = existing.filter((e) => e.missingSince === null);
-  if (active.length >= GUARD_MIN_ACTIVE && incoming.length < active.length * minRatio) {
-    throw new ImportGuardError(
-      `snapshot has ${incoming.length} records but ${active.length} are active; refusing to mark the rest missing`,
-    );
+  if (incoming.length === 0 && active.length > 0) {
+    throw new ImportGuardError("empty snapshot; refusing to mark everything missing");
   }
 
   const byId = new Map(existing.map((e) => [e.externalId, e]));
@@ -53,5 +55,12 @@ export function planImport<T extends { externalId: string; contentHash: string }
   for (const e of active) {
     if (!seen.has(e.externalId) && !keep.has(e.externalId)) plan.missing.push(e.externalId);
   }
+
+  if (active.length >= GUARD_MIN_ACTIVE && plan.missing.length > active.length * (1 - minRatio)) {
+    throw new ImportGuardError(
+      `snapshot would mark ${plan.missing.length} of ${active.length} active records missing; refusing`,
+    );
+  }
+
   return plan;
 }

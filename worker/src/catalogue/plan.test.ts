@@ -43,4 +43,23 @@ describe("planImport", () => {
   it("refuses duplicate external ids in the snapshot", () => {
     expect(() => planImport([rec("a"), rec("a")], [])).toThrow(/duplicate/);
   });
+
+  it("throws when incoming is empty and anything is active", () => {
+    expect(() => planImport([], [ex("a"), ex("b"), ex("c")])).toThrow(ImportGuardError);
+  });
+
+  it("throws when minRatio is 0", () => {
+    expect(() => planImport([rec("a")], [ex("a")], { minRatio: 0 })).toThrow(ImportGuardError);
+  });
+
+  it("throws on a full id-rename (200 active, 200 incoming with different ids)", () => {
+    const existing = Array.from({ length: 200 }, (_, i) => ex(`p${i}`));
+    const incoming = Array.from({ length: 200 }, (_, i) => rec(`q${i}`));
+    expect(() => planImport(incoming, existing)).toThrow(ImportGuardError);
+  });
+
+  it("does not mark an already-missing record as missing again", () => {
+    const p = planImport([rec("a")], [ex("a"), ex("z", "h", new Date())]);
+    expect(p.missing).toEqual([]);
+  });
 });

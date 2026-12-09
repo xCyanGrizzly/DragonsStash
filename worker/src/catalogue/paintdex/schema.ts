@@ -1,3 +1,5 @@
+import { slugify } from "../normalise.js";
+
 export const PAINTDEX_TYPES = ["opaque", "contrast", "wash", "glaze", "ink", "primer", "varnish", "medium", "technical"] as const;
 export type PaintdexType = (typeof PAINTDEX_TYPES)[number];
 
@@ -49,10 +51,15 @@ function parsePaint(raw: unknown): PaintdexPaint | string {
   if (!name) return "invalid name";
   const brand = str(r.brand, 128);
   if (!brand) return "invalid brand";
+  const brandSlug = slugify(brand);
+  if (!brandSlug || brandSlug.length > 64) return "invalid brand";
   const range = str(r.range, 128);
   if (!range) return "invalid range";
-  if (!PAINTDEX_TYPES.includes(r.type as PaintdexType)) return `invalid type ${String(r.type)}`;
-  if (typeof r.hex !== "string" || !HEX_RE.test(r.hex)) return "invalid hex";
+  const rangeSlug = slugify(range);
+  if (!rangeSlug || rangeSlug.length > 96) return "invalid range";
+  if (!PAINTDEX_TYPES.includes(r.type as PaintdexType)) return `invalid type ${typeof r.type === "string" ? r.type.slice(0, 32) : typeof r.type}`;
+  const hex = typeof r.hex === "string" ? r.hex.toUpperCase() : null;
+  if (!hex || !HEX_RE.test(hex)) return "invalid hex";
   const code = r.code == null ? null : str(r.code, 64);
   if (r.code != null && code === null) return "invalid code";
   return {
@@ -61,7 +68,7 @@ function parsePaint(raw: unknown): PaintdexPaint | string {
     brand,
     range,
     type: r.type as PaintdexType,
-    hex: r.hex,
+    hex,
     code,
     discontinued: r.discontinued === true,
     metallic: r.metallic === true,
@@ -75,7 +82,8 @@ export function parsePaintdexFile(raw: unknown, file: string): ParseResult {
   for (const item of raw) {
     const parsed = parsePaint(item);
     if (typeof parsed === "string") {
-      const id = typeof (item as { id?: unknown })?.id === "string" ? (item as { id: string }).id : null;
+      const rawId = (item as { id?: unknown })?.id;
+      const id = typeof rawId === "string" && ID_RE.test(rawId) ? rawId : null;
       errors.push({ file, id, message: parsed });
     } else {
       paints.push(parsed);
@@ -84,22 +92,34 @@ export function parsePaintdexFile(raw: unknown, file: string): ParseResult {
   return { paints, errors };
 }
 
+const SLUG_RE = /^[a-z0-9-]{1,96}$/;
+
 export function parsePaintdexRanges(raw: unknown): PaintdexRange[] {
   const ranges = (raw as { ranges?: unknown })?.ranges;
   if (typeof ranges !== "object" || ranges === null) throw new Error("ranges.json: missing 'ranges' object");
   const out: PaintdexRange[] = [];
-  for (const [brand, byName] of Object.entries(ranges as Record<string, unknown>)) {
+  for (const [brandKey, byName] of Object.entries(ranges as Record<string, unknown>)) {
+    const brand = brandKey.trim();
+    if (!brand || brand.length > 128) continue;
     if (typeof byName !== "object" || byName === null) continue;
-    for (const [name, def] of Object.entries(byName as Record<string, Record<string, unknown>>)) {
-      const slug = typeof def?.slug === "string" ? def.slug : null;
-      if (!slug) continue;
+    for (const [nameKey, def] of Object.entries(byName as Record<string, unknown>)) {
+      const name = nameKey.trim();
+      if (!name || name.length > 128) continue;
+      if (typeof def !== "object" || def === null) continue;
+      const slugRaw = (def as Record<string, unknown>).slug;
+      if (typeof slugRaw !== "string" || !SLUG_RE.test(slugRaw)) continue;
+      const slug = slugRaw;
+      const lineStr = typeof (def as Record<string, unknown>).line === "string" ? (def as Record<string, unknown>).line as string : null;
+      const line = lineStr ? str(lineStr, 64) : null;
+      const formatStr = typeof (def as Record<string, unknown>).format === "string" ? (def as Record<string, unknown>).format as string : null;
+      const format = formatStr ? str(formatStr, 32) : null;
       out.push({
         brand,
         name,
         slug,
-        line: typeof def.line === "string" ? def.line : null,
-        format: typeof def.format === "string" ? def.format : null,
-        discontinued: def.discontinued === true,
+        line,
+        format,
+        discontinued: (def as Record<string, unknown>).discontinued === true,
       });
     }
   }

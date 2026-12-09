@@ -8,6 +8,7 @@ const slugs = new Map([["Army Painter|Warpaints", "warpaints"]]);
 describe("slugify", () => {
   it("lowercases and hyphenates", () => expect(slugify("Scale 75")).toBe("scale-75"));
   it("strips accents and punctuation", () => expect(slugify("Coat d'Armes")).toBe("coat-d-armes"));
+  it("handles multiple accents", () => expect(slugify("Vallejo Modél Çolor")).toBe("vallejo-model-color"));
 });
 
 describe("normalisePaintdexPaint", () => {
