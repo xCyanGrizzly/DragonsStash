@@ -14,7 +14,7 @@
 
 - Branch: `feat/catalogue-v2`. Never commit to or merge into `main` — merging to `main` auto-deploys and runs `prisma migrate deploy` in production (`.drone.yml`, `docker-entrypoint.sh`).
 - **This machine runs production** (`dragonsstash`, `dragonsstash-db`, `dragonsstash-worker` containers). Never connect to `dragonsstash-db`, never `docker compose up` either compose file, never `docker exec` into production containers.
-- Every Prisma CLI or DB-touching command sets `DATABASE_URL` inline to the scratch database: `postgresql://scratch:scratch@127.0.0.1:55432/dragonsstash_scratch`. `prisma.config.ts` loads dotenv, so an unset variable could pick up a stray `.env`.
+- Every Prisma CLI or DB-touching command sets `DATABASE_URL` inline to the scratch database: `postgresql://scratch:scratch@127.0.0.1:55439/dragonsstash_scratch`. `prisma.config.ts` loads dotenv, so an unset variable could pick up a stray `.env`.
 - Migrations are additive (new tables, new nullable columns, defaults). No drops, no renames, no data rewrites. Hand-written SQL in `prisma/migrations/<timestamp>_<name>/migration.sql`, matching the repo's existing style.
 - No new runtime dependencies. Dev dependency allowed: `vitest@^3.2.4` at the repo root (same version as `worker/`).
 - Do not commit `.claude/settings.local.json` (pre-existing local modification).
@@ -71,11 +71,13 @@
 
 Start once; reuse; remove at the end of Task 13.
 
+**Port 55432 is taken by `lorehaven-postgres` (another project) — never use it.** Before starting, confirm 55439 is free: `ss -ltn | grep ':55439 '` must print nothing. If `ds-scratch-pg` already exists, reuse it (`docker start ds-scratch-pg`).
+
 ```bash
-docker run -d --name ds-scratch-pg -p 127.0.0.1:55432:5432 \
+docker run -d --name ds-scratch-pg -p 127.0.0.1:55439:5432 \
   -e POSTGRES_USER=scratch -e POSTGRES_PASSWORD=scratch -e POSTGRES_DB=dragonsstash_scratch \
   postgres:16-alpine
-export SCRATCH_DB=postgresql://scratch:scratch@127.0.0.1:55432/dragonsstash_scratch
+export SCRATCH_DB=postgresql://scratch:scratch@127.0.0.1:55439/dragonsstash_scratch
 DATABASE_URL=$SCRATCH_DB npx prisma migrate deploy
 ```
 
