@@ -10,7 +10,7 @@ Dragon's Stash is a self-hosted inventory management system for 3D printing fila
 
 - **App**: Next.js 16 (App Router), TypeScript 5.9 (strict), Tailwind CSS 4, shadcn/ui
 - **Database**: PostgreSQL 16+ via Prisma v7.4 with `@prisma/adapter-pg`
-- **Auth**: Auth.js v5 (NextAuth) with credentials + optional GitHub OAuth
+- **Auth**: Auth.js v5 (NextAuth) with credentials (invite-only registration)
 - **Worker**: TypeScript + TDLib (via `tdl`) for Telegram channel scanning
 - **Bot**: TypeScript + TDLib for Telegram bot interface
 - **Forms**: React Hook Form + Zod v4

@@ -261,8 +261,6 @@ Environment variables (see `.env.example`):
 | `DATABASE_URL` | PostgreSQL connection string | Required |
 | `AUTH_SECRET` | NextAuth secret key | Required |
 | `AUTH_TRUST_HOST` | Trust the host header | `true` |
-| `AUTH_GITHUB_ID` | GitHub OAuth client ID | Optional |
-| `AUTH_GITHUB_SECRET` | GitHub OAuth client secret | Optional |
 | `NEXT_PUBLIC_APP_URL` | Public application URL | `http://localhost:3000` |
 | `SEED_DATABASE` | Seed the database on app container start | `false` |
 
