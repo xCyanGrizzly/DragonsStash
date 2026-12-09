@@ -6,6 +6,7 @@ import { cleanupTempDir } from "./worker.js";
 import { recoverIncompleteUploads } from "./recovery.js";
 import { startScheduler, stopScheduler } from "./scheduler.js";
 import { startFetchListener, stopFetchListener } from "./fetch-listener.js";
+import { startCatalogueScheduler, stopCatalogueScheduler } from "./catalogue/schedule.js";
 import { db, pool } from "./db/client.js";
 
 const log = logger.child({ module: "main" });
@@ -63,6 +64,7 @@ async function main(): Promise<void> {
 
   // Start the scheduler
   await startScheduler();
+  startCatalogueScheduler();
 }
 
 // Graceful shutdown
@@ -71,6 +73,7 @@ function shutdown(signal: string): void {
 
   // Stop accepting new work
   stopFetchListener();
+  stopCatalogueScheduler();
 
   // Wait for any active cycle to finish before closing DB
   stopScheduler()

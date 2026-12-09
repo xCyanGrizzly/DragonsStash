@@ -2,6 +2,8 @@ import type pg from "pg";
 import { pool } from "./db/client.js";
 import { childLogger } from "./util/logger.js";
 import { withTdlibMutex } from "./util/mutex.js";
+import { parseCatalogueSyncPayload } from "./catalogue/payload.js";
+import { runPaintdexSync } from "./catalogue/run.js";
 import { processFetchRequest } from "./worker.js";
 import { processExtractRequest } from "./extract-listener.js";
 import { rebuildPackageDatabase } from "./rebuild.js";
@@ -39,6 +41,7 @@ const RECONNECT_DELAY_MS = 5_000;
  *   - `ingestion_trigger` — trigger an immediate ingestion cycle
  *   - `join_channel` — payload = JSON { requestId, input, accountId } → join/lookup channel by link/username
  *   - `rebuild_packages` — payload = requestId → rebuild package DB from destination channel
+ *   - `catalogue_sync` — payload = JSON { sourceKey, dryRun } → run a catalogue source sync
  *
  * If the underlying connection is lost, the listener automatically reconnects
  * so that pg_notify signals are never silently dropped.
@@ -61,6 +64,7 @@ async function connectListener(): Promise<void> {
     await pgClient.query("LISTEN manual_upload");
     await pgClient.query("LISTEN backfill_filelists");
     await pgClient.query("LISTEN backfill_slicer_tags");
+    await pgClient.query("LISTEN catalogue_sync");
 
     pgClient.on("notification", (msg) => {
       if (msg.channel === "channel_fetch" && msg.payload) {
@@ -83,6 +87,8 @@ async function connectListener(): Promise<void> {
         handleBackfillFilelists(msg.payload ?? "{}");
       } else if (msg.channel === "backfill_slicer_tags") {
         handleBackfillSlicerTags(msg.payload ?? "{}");
+      } else if (msg.channel === "catalogue_sync") {
+        handleCatalogueSync(msg.payload ?? "");
       }
     });
 
@@ -108,7 +114,7 @@ async function connectListener(): Promise<void> {
       }
     });
 
-    log.info("Fetch listener started (channel_fetch, generate_invite, create_destination, ingestion_trigger, join_channel, archive_extract, rebuild_packages, manual_upload, backfill_filelists, backfill_slicer_tags)");
+    log.info("Fetch listener started (channel_fetch, generate_invite, create_destination, ingestion_trigger, join_channel, archive_extract, rebuild_packages, manual_upload, backfill_filelists, backfill_slicer_tags, catalogue_sync)");
   } catch (err) {
     log.error({ err }, "Failed to start fetch listener — retrying");
     scheduleReconnect();
@@ -579,4 +585,16 @@ function handleBackfillSlicerTags(payload: string): void {
   fetchQueue = fetchQueue
     .then(() => processSlicerTagBackfill(payload))
     .catch((err) => log.error({ err, payload }, "Slicer tag backfill failed"));
+}
+
+// ── Catalogue sync handler ──
+
+function handleCatalogueSync(payload: string): void {
+  const parsed = parseCatalogueSyncPayload(payload);
+  if (!parsed.ok) {
+    log.warn({ error: parsed.error }, "Ignoring catalogue_sync notification");
+    return;
+  }
+  // Not under the TDLib mutex: catalogue sync never touches Telegram.
+  void runPaintdexSync({ trigger: "manual", dryRun: parsed.request.dryRun });
 }
