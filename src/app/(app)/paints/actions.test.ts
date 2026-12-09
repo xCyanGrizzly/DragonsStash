@@ -14,16 +14,20 @@ beforeEach(() => vi.clearAllMocks());
 describe("createPaint catalogue link", () => {
   it("stores the catalogue variant when it exists", async () => {
     signedIn("user-1");
-    prismaMock.productVariant.findUnique.mockResolvedValue({ id: "v1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
     prismaMock.paint.create.mockResolvedValue({ id: "paint-1" });
     const res = await createPaint({ ...valid, catalogueVariantId: "v1" });
     expect(res.success).toBe(true);
     expect(prismaMock.paint.create.mock.calls[0][0].data.catalogueVariantId).toBe("v1");
+    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: "v1",
+      product: { kind: "PAINT" },
+    });
   });
 
   it("rejects an unknown catalogue variant without writing", async () => {
     signedIn("user-1");
-    prismaMock.productVariant.findUnique.mockResolvedValue(null);
+    prismaMock.productVariant.findFirst.mockResolvedValue(null);
     const res = await createPaint({ ...valid, catalogueVariantId: "forged" });
     expect(res).toEqual({ success: false, error: "Catalogue item not found" });
     expect(prismaMock.paint.create).not.toHaveBeenCalled();

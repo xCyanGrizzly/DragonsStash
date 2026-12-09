@@ -11,26 +11,27 @@ function isValidId(value: unknown): value is string {
 
 async function ownPaint(
   paintId: string,
-): Promise<{ error: "Unauthorized" | "Not found" } | { paint: { id: string } }> {
+): Promise<{ error: "Unauthorized" | "Not found" } | { paint: { id: string }; userId: string }> {
   const session = await auth();
   if (!session?.user?.id) return { error: "Unauthorized" };
   if (!isValidId(paintId)) return { error: "Not found" };
   const paint = await prisma.paint.findFirst({ where: { id: paintId, userId: session.user.id }, select: { id: true } });
   if (!paint) return { error: "Not found" };
-  return { paint };
+  return { paint, userId: session.user.id };
 }
 
 export async function linkPaintToVariant(paintId: string, variantId: string): Promise<ActionResult> {
   const owned = await ownPaint(paintId);
   if ("error" in owned) return { success: false, error: owned.error };
   if (!isValidId(variantId)) return { success: false, error: "Catalogue item not found" };
-  const variant = await prisma.productVariant.findUnique({ where: { id: variantId }, select: { id: true } });
+  const variant = await prisma.productVariant.findFirst({ where: { id: variantId, product: { kind: "PAINT" } }, select: { id: true } });
   if (!variant) return { success: false, error: "Catalogue item not found" };
 
-  await prisma.paint.update({
-    where: { id: paintId },
+  const result = await prisma.paint.updateMany({
+    where: { id: paintId, userId: owned.userId },
     data: { catalogueVariantId: variant.id, catalogueLinkDismissedAt: null },
   });
+  if (result.count === 0) return { success: false, error: "Not found" };
   revalidatePath("/paints/link");
   revalidatePath("/paints");
   return { success: true, data: undefined };
@@ -39,7 +40,11 @@ export async function linkPaintToVariant(paintId: string, variantId: string): Pr
 export async function dismissPaintLink(paintId: string): Promise<ActionResult> {
   const owned = await ownPaint(paintId);
   if ("error" in owned) return { success: false, error: owned.error };
-  await prisma.paint.update({ where: { id: paintId }, data: { catalogueLinkDismissedAt: new Date() } });
+  const result = await prisma.paint.updateMany({
+    where: { id: paintId, userId: owned.userId },
+    data: { catalogueLinkDismissedAt: new Date() },
+  });
+  if (result.count === 0) return { success: false, error: "Not found" };
   revalidatePath("/paints/link");
   return { success: true, data: undefined };
 }

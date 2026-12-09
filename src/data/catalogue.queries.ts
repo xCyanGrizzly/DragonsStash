@@ -8,7 +8,7 @@ export async function resolveCatalogueVariantId(
   input: string | undefined,
 ): Promise<{ ok: true; id: string | null } | { ok: false }> {
   if (!input) return { ok: true, id: null };
-  const v = await prisma.productVariant.findUnique({ where: { id: input }, select: { id: true } });
+  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind: "PAINT" } }, select: { id: true } });
   return v ? { ok: true, id: v.id } : { ok: false };
 }
 
@@ -40,7 +40,7 @@ export async function searchCataloguePaints(
         id: true, name: true, status: true, paintType: true, metallic: true,
         brand: { select: { name: true } },
         range: { select: { name: true } },
-        variants: { take: 1, select: { id: true, code: true, colorHex: true, volumeMl: true } },
+        variants: { where: { status: { not: "UNLISTED" } }, orderBy: { id: "asc" }, take: 1, select: { id: true, code: true, colorHex: true, volumeMl: true } },
       },
     }),
     prisma.catalogueProduct.groupBy({
@@ -146,9 +146,8 @@ export async function getPaintLinkSuggestions(userId: string): Promise<PaintMatc
   });
   if (paints.length === 0) return [];
 
-  const names = [...new Set(paints.map((p) => p.name))];
   const products = await prisma.catalogueProduct.findMany({
-    where: { kind: "PAINT", status: { not: "UNLISTED" }, name: { in: names, mode: "insensitive" } },
+    where: { kind: "PAINT", status: { not: "UNLISTED" } },
     select: {
       name: true,
       brand: { select: { name: true } },
