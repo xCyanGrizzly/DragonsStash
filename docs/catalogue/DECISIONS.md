@@ -52,3 +52,7 @@ Out of this round: filament import, wishlist, showcase/sharing, price tracking, 
 - Work on `feat/catalogue-v2`, never directly on `main`: merging to `main` auto-deploys and auto-migrates production.
 - Migrations are additive and rehearsed on a restored backup before merge.
 - Sync never creates inventory or wishlist entries and never overwrites user fields.
+
+## Status
+
+- 2026-12-10: P0 + paint slice implemented on `feat/catalogue-v2` (see `docs/superpowers/plans/2026-12-09-catalogue-p0-paint-slice.md`). Not merged. Next gate: owner runs `docs/catalogue/MIGRATION-RUNBOOK.md`, reviews, then decides on merge.

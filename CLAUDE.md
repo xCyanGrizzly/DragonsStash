@@ -79,6 +79,7 @@ Services communicate asynchronously via `pg_notify` (e.g., on-demand channel fet
 - **Modal-based CRUD** — add/edit forms use dialog modals, not separate pages.
 - **TanStack Table** with server-side pagination for all inventory tables.
 - **All Prisma PKs use `cuid()`** string IDs.
+- **Catalogue vs inventory** — `Catalogue*`/`ProductVariant` tables are global and only written by the worker. Inventory rows (`Paint`, …) may point at a variant via `catalogueVariantId`; catalogue price is never copied into `cost`.
 
 ### Worker Pipeline
 1. Authenticate Telegram account via TDLib (SMS code flow, managed via admin UI)
@@ -86,6 +87,9 @@ Services communicate asynchronously via `pg_notify` (e.g., on-demand channel fet
 3. Detect archives (ZIP/RAR), group multipart sets, extract file listings
 4. Hash for dedup, match preview images, extract creator from filename
 5. Split files >2GB, upload to destination channel, track progress
+
+### Catalogue Sync (worker/src/catalogue)
+Daily (and on `pg_notify('catalogue_sync', '{"sourceKey":"paintdex","dryRun":false}')`) the worker downloads a pinned Paintdex commit, validates it, diffs it against `catalogue_source_records` and applies the result in one transaction under the advisory lock `catalogue:paintdex`. It never deletes catalogue rows (missing → UNLISTED) and never writes inventory tables. Manual run: `cd worker && DATABASE_URL=… npx tsx src/catalogue/cli.ts [--dry-run]`.
 
 ### ESLint Scope
 ESLint covers `src/` only. The `worker/`, `bot/`, `scripts/`, and `prisma/seed.ts` directories are excluded from linting.
