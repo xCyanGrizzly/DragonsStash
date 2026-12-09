@@ -16,6 +16,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "kickstarterId required" }, { status: 400 });
   }
 
-  const packageIds = await getLinkedPackageIds(kickstarterId);
+  const packageIds = await getLinkedPackageIds(kickstarterId, session.user.id);
   return NextResponse.json({ packageIds });
 }

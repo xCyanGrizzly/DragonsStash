@@ -119,9 +119,9 @@ export async function searchPackagesForLinking(query: string, limit = 20) {
   });
 }
 
-export async function getLinkedPackageIds(kickstarterId: string): Promise<string[]> {
+export async function getLinkedPackageIds(kickstarterId: string, userId: string): Promise<string[]> {
   const links = await prisma.kickstarterPackage.findMany({
-    where: { kickstarterId },
+    where: { kickstarterId, kickstarter: { userId } },
     select: { packageId: true },
   });
   return links.map((l) => l.packageId);
