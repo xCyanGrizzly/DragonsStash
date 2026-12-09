@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { CatalogBrand, CatalogItem } from "@/types/catalog.types";
 import { paintTypeToFinish } from "@/lib/catalogue/paint-type";
+import { suggestPaintMatches, type PaintMatchSuggestion } from "@/lib/catalogue/match";
 
 export async function resolveCatalogueVariantId(
   input: string | undefined,
@@ -134,4 +135,36 @@ export async function getCatalogueSyncOverview(): Promise<CatalogueSourceOvervie
       };
     }),
   );
+}
+
+export async function getPaintLinkSuggestions(userId: string): Promise<PaintMatchSuggestion[]> {
+  const paints = await prisma.paint.findMany({
+    where: { userId, archived: false, catalogueVariantId: null, catalogueLinkDismissedAt: null },
+    select: { id: true, name: true, brand: true, colorHex: true },
+    orderBy: [{ brand: "asc" }, { name: "asc" }],
+    take: 500,
+  });
+  if (paints.length === 0) return [];
+
+  const names = [...new Set(paints.map((p) => p.name))];
+  const products = await prisma.catalogueProduct.findMany({
+    where: { kind: "PAINT", status: { not: "UNLISTED" }, name: { in: names, mode: "insensitive" } },
+    select: {
+      name: true,
+      brand: { select: { name: true } },
+      range: { select: { name: true } },
+      variants: {
+        where: { status: { not: "UNLISTED" } },
+        orderBy: { id: "asc" },
+        take: 1,
+        select: { id: true, colorHex: true },
+      },
+    },
+  });
+  const catalogue = products.flatMap((p) =>
+    p.variants[0]
+      ? [{ variantId: p.variants[0].id, productName: p.name, brandName: p.brand.name, rangeName: p.range?.name ?? null, colorHex: p.variants[0].colorHex }]
+      : [],
+  );
+  return suggestPaintMatches(paints, catalogue);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback } from "react";
+import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -113,6 +114,9 @@ export function PaintTable({
   return (
     <div className="space-y-4">
       <PageHeader title="Paints" description="Manage your miniature paint collection">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/link">Match to catalogue</Link>
+        </Button>
         <Button
           onClick={() => {
             setEditPaint(undefined);
