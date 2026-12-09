@@ -40,12 +40,21 @@ async function readBounded(res: Response, url: string): Promise<string> {
 }
 
 async function getJson(fetchImpl: FetchLike, url: string): Promise<unknown> {
-  const res = await fetchImpl(url, {
-    headers: { "User-Agent": "DragonsStash-catalogue-sync", Accept: "application/json" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    redirect: "error",
-  });
-  if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      headers: { "User-Agent": "DragonsStash-catalogue-sync", Accept: "application/json" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      redirect: "error",
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`${url} → ${msg}`, { cause: err });
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`${url} → HTTP ${res.status}`);
+  }
   const text = await readBounded(res, url);
   try {
     return JSON.parse(text);
@@ -60,11 +69,12 @@ async function getJson(fetchImpl: FetchLike, url: string): Promise<unknown> {
  * so a partial download can never look like paints disappearing upstream.
  */
 export async function fetchPaintdexSnapshot(fetchImpl: FetchLike = fetch): Promise<PaintdexSnapshot> {
-  const commit = (await getJson(fetchImpl, `${API}/commits/main`)) as { sha?: unknown };
-  if (typeof commit.sha !== "string" || !/^[0-9a-f]{40}$/.test(commit.sha)) {
+  const refResponse = (await getJson(fetchImpl, `${API}/git/ref/heads/main`)) as { object?: { sha?: unknown } };
+  const sha = refResponse.object?.sha;
+  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
     throw new Error("Paintdex: unexpected commit response");
   }
-  const ref = commit.sha;
+  const ref = sha;
 
   const listing = await getJson(fetchImpl, `${API}/contents/data/paints?ref=${ref}`);
   if (!Array.isArray(listing)) throw new Error("Paintdex: unexpected directory listing");

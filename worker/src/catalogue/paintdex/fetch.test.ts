@@ -14,7 +14,7 @@ function fakeFetch(routes: Record<string, unknown | number>): FetchLike {
 }
 
 const base = {
-  "https://api.github.com/repos/s10-steve/paintdex/commits/main": { sha: SHA },
+  "https://api.github.com/repos/s10-steve/paintdex/git/ref/heads/main": { object: { sha: SHA } },
   [`https://api.github.com/repos/s10-steve/paintdex/contents/data/paints?ref=${SHA}`]: [
     { name: "army-painter.json", type: "file" },
     { name: "README.md", type: "file" },
@@ -40,8 +40,8 @@ describe("fetchPaintdexSnapshot", () => {
   });
 
   it("rejects a malformed commit sha", async () => {
-    const routes = { ...base, "https://api.github.com/repos/s10-steve/paintdex/commits/main": { sha: "../../x" } };
-    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/commit/);
+    const routes = { ...base, "https://api.github.com/repos/s10-steve/paintdex/git/ref/heads/main": { object: { sha: "../../x" } } };
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/unexpected commit response/);
   });
 
   it("fails when no brand files are listed", async () => {
@@ -52,7 +52,7 @@ describe("fetchPaintdexSnapshot", () => {
   it("rejects an oversized response without parsing it", async () => {
     const big = "x".repeat(5 * 1024 * 1024 + 1);
     const f: FetchLike = async (url) =>
-      url.endsWith("/commits/main") ? new Response(big, { status: 200 }) : new Response("nf", { status: 404 });
+      url.endsWith("/git/ref/heads/main") ? new Response(big, { status: 200 }) : new Response("nf", { status: 404 });
     await expect(fetchPaintdexSnapshot(f)).rejects.toThrow(/larger than/);
   });
 
@@ -65,5 +65,12 @@ describe("fetchPaintdexSnapshot", () => {
     const many = Array.from({ length: 65 }, (_, i) => ({ name: `b${i}.json`, type: "file" }));
     const routes = { ...base, [`https://api.github.com/repos/s10-steve/paintdex/contents/data/paints?ref=${SHA}`]: many };
     await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/limit is 64/);
+  });
+
+  it("wraps a network-level fetch failure with the url", async () => {
+    const f: FetchLike = async () => {
+      throw new TypeError("fetch failed");
+    };
+    await expect(fetchPaintdexSnapshot(f)).rejects.toThrow(/git\/ref\/heads\/main → fetch failed/);
   });
 });
