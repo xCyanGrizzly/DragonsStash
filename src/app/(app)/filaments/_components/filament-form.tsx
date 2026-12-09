@@ -95,7 +95,6 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
       if (match) form.setValue("material", match);
     }
     if (item.weight) form.setValue("spoolWeight", item.weight);
-    if (item.price != null) form.setValue("cost", item.price);
   }
 
   function onSubmit(values: FilamentInput) {

@@ -127,6 +127,20 @@ async function fetchShopifyProducts(
   return products;
 }
 
+// ────────────────────── Resin volume parser ──────────────────────
+
+/**
+ * Resin bottle volume in ml from free text. Weight units (g, kg, lb) return
+ * undefined: converting mass to volume needs a density we don't have.
+ */
+export function parseResinVolumeMl(text: string): number | undefined {
+  const ml = text.match(/(\d+(?:\.\d+)?)\s*ml\b/i);
+  if (ml) return parseFloat(ml[1]);
+  const l = text.match(/(\d+(?:\.\d+)?)\s*(?:l|liter|litre)\b/i);
+  if (l) return parseFloat(l[1]) * 1000;
+  return undefined;
+}
+
 // ────────────────────── Normalisers ──────────────────────
 
 const KNOWN_MATERIALS = ["PLA", "PETG", "ABS", "TPU", "ASA", "SILK", "WOOD", "CARBON", "NYLON", "PC", "PVA", "HIPS"];
@@ -276,15 +290,7 @@ function normaliseResin(
 
     // Volume: look across all text for size info
     const allText = `${v.title} ${v.option1 || ""} ${v.option2 || ""} ${v.option3 || ""}`;
-    let volume: number | undefined;
-    const mlMatch = allText.match(/([\d.]+)\s*ml/i);
-    const lMatch = allText.match(/([\d.]+)\s*l(?:iter)?/i);
-    const kgMatch = allText.match(/([\d.]+)\s*kg/i);
-    const gMatch = allText.match(/([\d.]+)\s*g(?!f)/i);
-    if (mlMatch) volume = parseFloat(mlMatch[1]);
-    else if (lMatch) volume = parseFloat(lMatch[1]) * 1000;
-    else if (kgMatch) volume = parseFloat(kgMatch[1]) * 1000;
-    else if (gMatch) volume = parseFloat(gMatch[1]);
+    const volume = parseResinVolumeMl(allText);
 
     const displayName = `${product.title} — ${colorName}`;
     const price = parseFloat(v.price) || undefined;

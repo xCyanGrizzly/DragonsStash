@@ -94,7 +94,6 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
       if (match) form.setValue("finish", match);
     }
     if (item.volume) form.setValue("volumeML", item.volume);
-    if (item.price != null) form.setValue("cost", item.price);
   }
 
   function onSubmit(values: PaintInput) {

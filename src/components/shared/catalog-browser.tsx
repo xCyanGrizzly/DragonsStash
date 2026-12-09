@@ -211,8 +211,8 @@ export function CatalogBrowser({
 
                   {/* Price */}
                   {item.price != null && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      ${item.price.toFixed(2)}
+                    <span className="shrink-0 text-xs text-muted-foreground" title="Retailer list price — not saved as your paid price">
+                      list {item.price.toFixed(2)} {item.currency ?? ""}
                     </span>
                   )}
                 </CommandItem>

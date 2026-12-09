@@ -91,7 +91,6 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
       if (match) form.setValue("resinType", match);
     }
     if (item.volume) form.setValue("bottleSize", item.volume);
-    if (item.price != null) form.setValue("cost", item.price);
   }
 
   function onSubmit(values: ResinInput) {
