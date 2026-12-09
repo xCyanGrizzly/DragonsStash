@@ -41,7 +41,7 @@ A self-hosted inventory management system for 3D printing filament, SLA resin, a
 - **Framework**: Next.js 16 (App Router)
 - **Language**: TypeScript (strict mode)
 - **Database**: PostgreSQL with Prisma ORM
-- **Auth**: Auth.js v5 (credentials + GitHub OAuth)
+- **Auth**: Auth.js v5 (credentials, invite-only registration)
 - **UI**: Tailwind CSS, shadcn/ui, Lucide icons
 - **Tables**: TanStack Table v8 with server-side pagination
 - **Validation**: Zod v4 + React Hook Form
