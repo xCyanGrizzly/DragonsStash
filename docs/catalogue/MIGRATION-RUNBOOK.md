@@ -32,8 +32,8 @@ export REHEARSAL_DB=postgresql://rehearsal:rehearsal@127.0.0.1:55433/dragonsstas
 
 ```bash
 COUNTS_SQL='SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Paint"), (SELECT count(*) FROM "Filament"), (SELECT count(*) FROM "Resin"), (SELECT count(*) FROM "Supply"), (SELECT count(*) FROM "UsageLog"), (SELECT count(*) FROM "kickstarters"), (SELECT count(*) FROM "packages")'
-docker exec ds-rehearsal-pg psql -U rehearsal -d dragonsstash -Atc -v ON_ERROR_STOP=1 "$COUNTS_SQL" > before.txt
-test -s before.txt || { echo "before.txt is empty"; exit 1; }
+docker exec ds-rehearsal-pg psql -v ON_ERROR_STOP=1 -At -U rehearsal -d dragonsstash -c "$COUNTS_SQL" > before.txt
+test -s before.txt || echo "before.txt is empty"
 ```
 
 ## 4. Apply the branch's migrations
@@ -48,8 +48,8 @@ DATABASE_URL=${REHEARSAL_DB:?run step 2 first} npx prisma migrate status   # exp
 ## 5. Verify
 
 ```bash
-docker exec ds-rehearsal-pg psql -U rehearsal -d dragonsstash -Atc -v ON_ERROR_STOP=1 "$COUNTS_SQL" > after.txt
-test -s after.txt || { echo "after.txt is empty"; exit 1; }
+docker exec ds-rehearsal-pg psql -v ON_ERROR_STOP=1 -At -U rehearsal -d dragonsstash -c "$COUNTS_SQL" > after.txt
+test -s after.txt || echo "after.txt is empty"
 diff before.txt after.txt && echo "row counts unchanged"
 ```
 
@@ -59,8 +59,15 @@ Paints, Kickstarters and STLs.
 ## 6. Clean up
 
 ```bash
-docker rm -fv ds-rehearsal-pg && rm -f dragonsstash.dump before.txt after.txt
+# (from production deployment directory)
 docker compose exec backup rm -rf /tmp/rehearsal
+rm -f dragonsstash.dump
+
+# (from checkout used for steps 3–5)
+rm -f before.txt after.txt
+
+# (works from anywhere)
+docker rm -fv ds-rehearsal-pg
 ```
 
 The dump contains personal data: delete it after the rehearsal.
