@@ -208,6 +208,10 @@ model Paint {
   cost         Float?
   notes        String?   @db.Text
   archived     Boolean   @default(false)
+  /// Optional link to the global catalogue. Catalogue sync never writes Paint fields.
+  catalogueVariantId       String?
+  /// Set when the owner skipped catalogue matching for this paint.
+  catalogueLinkDismissedAt DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -220,6 +224,7 @@ model Paint {
   location  Location?     @relation(fields: [locationId], references: [id], onDelete: SetNull)
   tags      TagOnPaint[]
   usageLogs UsageLog[]
+  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([vendorId])
@@ -227,6 +232,7 @@ model Paint {
   @@index([finish])
   @@index([archived])
   @@index([brand])
+  @@index([catalogueVariantId])
 }
 
 model Tag {
@@ -949,4 +955,166 @@ model ManualUploadFile {
 
   @@index([uploadId])
   @@map("manual_upload_files")
+}
+
+// ───────────────────────────────────────
+// Global catalogue (shared across users; never edited by users)
+// ───────────────────────────────────────
+
+enum CatalogueKind {
+  PAINT
+  FILAMENT
+  RESIN
+  SUPPLY
+}
+
+enum CatalogueStatus {
+  ACTIVE
+  DISCONTINUED
+  /// No longer present upstream. Kept so links and history survive.
+  UNLISTED
+}
+
+enum CatalogueSyncStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model CatalogueSource {
+  id          String   @id @default(cuid())
+  key         String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(128)
+  homepage    String?  @db.VarChar(512)
+  license     String   @db.VarChar(64)
+  attribution String   @db.Text
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  records SourceRecord[]
+  runs    CatalogueSyncRun[]
+
+  @@map("catalogue_sources")
+}
+
+model CatalogueBrand {
+  id        String   @id @default(cuid())
+  slug      String   @unique @db.VarChar(64)
+  name      String   @db.VarChar(128)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ranges   ProductRange[]
+  products CatalogueProduct[]
+
+  @@map("catalogue_brands")
+}
+
+model ProductRange {
+  id           String        @id @default(cuid())
+  brandId      String
+  kind         CatalogueKind
+  slug         String        @db.VarChar(96)
+  name         String        @db.VarChar(128)
+  line         String?       @db.VarChar(64)
+  format       String?       @db.VarChar(32)
+  discontinued Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  brand    CatalogueBrand     @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  products CatalogueProduct[]
+
+  @@unique([brandId, slug])
+  @@map("product_ranges")
+}
+
+model CatalogueProduct {
+  id        String          @id @default(cuid())
+  kind      CatalogueKind
+  brandId   String
+  rangeId   String?
+  name      String          @db.VarChar(160)
+  status    CatalogueStatus @default(ACTIVE)
+  /// Paint behaviour from the source: opaque, contrast, wash, glaze, ink, primer, varnish, medium, technical.
+  paintType String?         @db.VarChar(16)
+  metallic  Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  brand    CatalogueBrand   @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  range    ProductRange?    @relation(fields: [rangeId], references: [id], onDelete: SetNull)
+  variants ProductVariant[]
+
+  @@index([kind, brandId])
+  @@index([rangeId])
+  @@index([name])
+  @@map("catalogue_products")
+}
+
+model ProductVariant {
+  id         String          @id @default(cuid())
+  productId  String
+  /// Null for single-variant products (most paints).
+  label      String?         @db.VarChar(128)
+  code       String?         @db.VarChar(64)
+  gtin       String?         @db.VarChar(14)
+  colorHex   String?         @db.VarChar(7)
+  volumeMl   Float?
+  netWeightG Float?
+  status     CatalogueStatus @default(ACTIVE)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  product       CatalogueProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sourceRecords SourceRecord[]
+  paints        Paint[]
+
+  @@index([productId])
+  @@index([gtin])
+  @@map("product_variants")
+}
+
+model SourceRecord {
+  id           String    @id @default(cuid())
+  sourceId     String
+  externalId   String    @db.VarChar(191)
+  variantId    String
+  /// sha256 of the normalised record; equal hash = unchanged.
+  contentHash  String    @db.VarChar(64)
+  payload      Json
+  firstSeenAt  DateTime  @default(now())
+  lastSeenAt   DateTime
+  missingSince DateTime?
+
+  source  CatalogueSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  variant ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([sourceId, externalId])
+  @@index([variantId])
+  @@map("catalogue_source_records")
+}
+
+model CatalogueSyncRun {
+  id           String              @id @default(cuid())
+  sourceId     String
+  status       CatalogueSyncStatus @default(RUNNING)
+  trigger      String              @db.VarChar(16)
+  dryRun       Boolean             @default(false)
+  upstreamRef  String?             @db.VarChar(64)
+  startedAt    DateTime            @default(now())
+  finishedAt   DateTime?
+  created      Int                 @default(0)
+  updated      Int                 @default(0)
+  unchanged    Int                 @default(0)
+  unlisted     Int                 @default(0)
+  skipped      Int                 @default(0)
+  errorMessage String?             @db.Text
+
+  source CatalogueSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@index([sourceId, startedAt])
+  @@index([status])
+  @@map("catalogue_sync_runs")
 }
