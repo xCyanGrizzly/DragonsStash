@@ -136,7 +136,7 @@ async function fetchShopifyProducts(
 export function parseResinVolumeMl(text: string): number | undefined {
   const ml = text.match(/(\d+(?:\.\d+)?)\s*ml\b/i);
   if (ml) return parseFloat(ml[1]);
-  const l = text.match(/(\d+(?:\.\d+)?)\s*(?:l|liter|litre)\b/i);
+  const l = text.match(/(\d+(?:\.\d+)?)\s*(?:l|liters?|litres?)\b/i);
   if (l) return parseFloat(l[1]) * 1000;
   return undefined;
 }
