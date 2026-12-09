@@ -131,7 +131,7 @@ CREATE UNIQUE INDEX "catalogue_sources_key_key" ON "catalogue_sources"("key");
 CREATE UNIQUE INDEX "catalogue_brands_slug_key" ON "catalogue_brands"("slug");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "product_ranges_brandId_slug_key" ON "product_ranges"("brandId", "slug");
+CREATE UNIQUE INDEX "product_ranges_brandId_kind_slug_key" ON "product_ranges"("brandId", "kind", "slug");
 
 -- CreateIndex
 CREATE INDEX "catalogue_products_kind_brandId_idx" ON "catalogue_products"("kind", "brandId");

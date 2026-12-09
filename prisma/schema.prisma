@@ -1026,7 +1026,7 @@ model ProductRange {
   brand    CatalogueBrand     @relation(fields: [brandId], references: [id], onDelete: Restrict)
   products CatalogueProduct[]
 
-  @@unique([brandId, slug])
+  @@unique([brandId, kind, slug])
   @@map("product_ranges")
 }
 

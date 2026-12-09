@@ -37,7 +37,7 @@ async function ensureBrandsAndRanges(
     const meta = rangeMeta.get(key);
     const data = { name: r.name, line: meta?.line ?? null, format: meta?.format ?? null, discontinued: meta?.discontinued ?? false };
     const row = await tx.productRange.upsert({
-      where: { brandId_slug: { brandId, slug: r.slug } },
+      where: { brandId_kind_slug: { brandId, kind: "PAINT", slug: r.slug } },
       create: { brandId, slug: r.slug, kind: "PAINT", ...data },
       update: data,
     });
