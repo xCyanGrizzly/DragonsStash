@@ -90,3 +90,48 @@ export async function searchCataloguePaints(
 
   return { items, brands };
 }
+
+export interface CatalogueSourceOverview {
+  key: string;
+  name: string;
+  license: string;
+  homepage: string | null;
+  productCount: number;
+  lastRun: {
+    status: string; dryRun: boolean; trigger: string; startedAt: Date; finishedAt: Date | null;
+    created: number; updated: number; unchanged: number; unlisted: number; skipped: number;
+    errorMessage: string | null; upstreamRef: string | null;
+  } | null;
+  lastSuccessAt: Date | null;
+}
+
+export async function getCatalogueSyncOverview(): Promise<CatalogueSourceOverview[]> {
+  const sources = await prisma.catalogueSource.findMany({
+    orderBy: { name: "asc" },
+    select: {
+      id: true, key: true, name: true, license: true, homepage: true,
+      _count: { select: { records: { where: { missingSince: null } } } },
+      runs: { orderBy: { startedAt: "desc" }, take: 1 },
+    },
+  });
+  return Promise.all(
+    sources.map(async (s) => {
+      const lastSuccess = await prisma.catalogueSyncRun.findFirst({
+        where: { sourceId: s.id, status: "SUCCEEDED", dryRun: false },
+        orderBy: { startedAt: "desc" },
+        select: { startedAt: true },
+      });
+      const r = s.runs[0];
+      return {
+        key: s.key, name: s.name, license: s.license, homepage: s.homepage,
+        productCount: s._count.records,
+        lastRun: r ? {
+          status: r.status, dryRun: r.dryRun, trigger: r.trigger, startedAt: r.startedAt, finishedAt: r.finishedAt,
+          created: r.created, updated: r.updated, unchanged: r.unchanged, unlisted: r.unlisted, skipped: r.skipped,
+          errorMessage: r.errorMessage, upstreamRef: r.upstreamRef,
+        } : null,
+        lastSuccessAt: lastSuccess?.startedAt ?? null,
+      };
+    }),
+  );
+}

@@ -18,6 +18,7 @@ import {
   MapPin,
   Settings,
   UserPlus,
+  Library,
   Flame,
   PanelLeftClose,
   PanelLeft,
@@ -41,6 +42,7 @@ const icons = {
   MapPin,
   Settings,
   UserPlus,
+  Library,
 } as const;
 
 export function Sidebar() {

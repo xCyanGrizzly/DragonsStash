@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
   { label: "Kickstarters", href: "/kickstarters", icon: "Gift", adminOnly: false },
   { label: "Telegram", href: "/telegram", icon: "Send", adminOnly: true },
   { label: "Invites", href: "/invites", icon: "UserPlus", adminOnly: true },
+  { label: "Catalogue", href: "/catalogue", icon: "Library", adminOnly: true },
   { label: "Usage", href: "/usage", icon: "ClipboardList", adminOnly: false },
   { label: "Vendors", href: "/vendors", icon: "Building2", adminOnly: false },
   { label: "Locations", href: "/locations", icon: "MapPin", adminOnly: false },
