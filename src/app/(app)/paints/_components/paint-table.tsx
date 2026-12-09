@@ -181,6 +181,7 @@ export function PaintTable({
                 notes: editPaint.notes,
                 vendorId: editPaint.vendor?.id ?? null,
                 locationId: editPaint.location?.id ?? null,
+                catalogueVariantId: editPaint.catalogueVariantId ?? null,
               }
             : undefined
         }

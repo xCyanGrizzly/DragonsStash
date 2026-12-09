@@ -18,6 +18,13 @@ export interface CatalogItem {
   imageUrl?: string;
   productCode?: string;
   sourceUrl?: string;
+  /** Catalogue variant id; present only for items that can be linked. */
+  variantId?: string;
+  /** How many non-archived inventory rows the viewer has linked to this variant. */
+  owned?: number;
+  status?: "ACTIVE" | "DISCONTINUED" | "UNLISTED";
+  /** From the bundled legacy list; cannot be linked. */
+  legacy?: boolean;
 }
 
 export interface CatalogBrand {

@@ -46,6 +46,7 @@ interface PaintFormProps {
     notes: string | null;
     vendorId: string | null;
     locationId: string | null;
+    catalogueVariantId: string | null;
   };
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
@@ -75,6 +76,7 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
       notes: paint?.notes ?? "",
       vendorId: paint?.vendorId ?? "",
       locationId: paint?.locationId ?? "",
+      catalogueVariantId: paint?.catalogueVariantId ?? "",
     },
   });
 
@@ -82,6 +84,7 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
   const watchColorHex = form.watch("colorHex");
 
   function handleCatalogSelect(item: CatalogItem) {
+    form.setValue("catalogueVariantId", item.variantId ?? "");
     form.setValue("name", item.name);
     form.setValue("brand", item.brand);
     if (item.color) form.setValue("color", item.color);
@@ -368,6 +371,15 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
             )}
           />
         </div>
+
+        {form.watch("catalogueVariantId") ? (
+          <p className="text-xs text-muted-foreground">
+            Linked to the paint catalogue.{" "}
+            <button type="button" className="underline" onClick={() => form.setValue("catalogueVariantId", "")}>
+              Unlink
+            </button>
+          </p>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button type="submit" disabled={isPending}>

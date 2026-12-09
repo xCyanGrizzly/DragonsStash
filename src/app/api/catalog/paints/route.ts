@@ -1,47 +1,66 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import type { CatalogBrand, CatalogItem, CatalogResponse } from "@/types/catalog.types";
-
-// Static import — bundled at build time from the generated JSON
+import { searchCataloguePaints } from "@/data/catalogue.queries";
+import { normaliseBrand } from "@/lib/catalogue/match";
+// Bundled legacy list (Arcturus snapshot). Still used for brands Paintdex does not cover.
 import paintsData from "@/data/catalog/paints.json";
 
-const allPaints = paintsData as CatalogItem[];
+export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const brandFilter = searchParams.get("brand")?.toLowerCase();
-  const search = searchParams.get("search")?.toLowerCase();
+const legacyPaints = (paintsData as CatalogItem[]).map((p) => ({ ...p, legacy: true }));
 
-  let items = allPaints;
-
-  if (brandFilter) {
-    items = items.filter((p) => p.brand.toLowerCase() === brandFilter);
-  }
-
-  if (search) {
-    items = items.filter(
+function filterLegacy(items: CatalogItem[], brand?: string, search?: string) {
+  let out = items;
+  if (brand) out = out.filter((p) => p.brand.toLowerCase() === brand.toLowerCase());
+  if (search && search.length >= 2) {
+    const s = search.toLowerCase();
+    out = out.filter(
       (p) =>
-        p.name.toLowerCase().includes(search) ||
-        p.brand.toLowerCase().includes(search) ||
-        (p.line && p.line.toLowerCase().includes(search)) ||
-        (p.productCode && p.productCode.toLowerCase().includes(search)),
+        p.name.toLowerCase().includes(s) ||
+        p.brand.toLowerCase().includes(s) ||
+        (p.line && p.line.toLowerCase().includes(s)) ||
+        (p.productCode && p.productCode.toLowerCase().includes(s)),
     );
   }
+  return out;
+}
 
-  // Build brand summary from the FULL dataset (not filtered)
-  const brandMap = new Map<string, number>();
-  for (const p of allPaints) {
-    brandMap.set(p.brand, (brandMap.get(p.brand) ?? 0) + 1);
+function brandSummary(items: CatalogItem[]): CatalogBrand[] {
+  const counts = new Map<string, number>();
+  for (const p of items) counts.set(p.brand, (counts.get(p.brand) ?? 0) + 1);
+  return [...counts].map(([name, itemCount]) => ({
+    id: `legacy_${name.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
+    name,
+    type: "paint" as const,
+    itemCount,
+  }));
+}
+
+export async function GET(req: NextRequest) {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const brand = req.nextUrl.searchParams.get("brand")?.slice(0, 128) || undefined;
+  const search = req.nextUrl.searchParams.get("search")?.slice(0, 100) || undefined;
+
+  const db = await searchCataloguePaints(session.user.id, { brand, search });
+  if (!db) {
+    const response: CatalogResponse = {
+      items: filterLegacy(legacyPaints, brand, search),
+      brands: brandSummary(legacyPaints).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+    return NextResponse.json(response);
   }
 
-  const brands: CatalogBrand[] = Array.from(brandMap.entries())
-    .map(([name, count]) => ({
-      id: name.toLowerCase().replace(/[^a-z0-9]/g, "_"),
-      name,
-      type: "paint" as const,
-      itemCount: count,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  // Keep legacy coverage only for brands the catalogue does not have.
+  const covered = new Set(db.brands.map((b) => normaliseBrand(b.name)));
+  const uncovered = legacyPaints.filter((p) => !covered.has(normaliseBrand(p.brand)));
+  const legacyItems = filterLegacy(uncovered, brand, search);
 
-  const response: CatalogResponse = { items, brands };
+  const response: CatalogResponse = {
+    items: [...db.items, ...legacyItems],
+    brands: [...db.brands, ...brandSummary(uncovered)].sort((a, b) => a.name.localeCompare(b.name)),
+  };
   return NextResponse.json(response);
 }

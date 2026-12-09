@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Loader2 } from "lucide-react";
+import { PAINTDEX_ATTRIBUTION } from "@/lib/catalogue/attribution";
 
 interface CatalogBrowserProps {
   type: CatalogItemType;
@@ -202,6 +203,13 @@ export function CatalogBrowser({
                     </Badge>
                   )}
 
+                  {item.owned != null && item.owned > 0 && (
+                    <Badge className="shrink-0 text-xs">Owned{item.owned > 1 ? ` ×${item.owned}` : ""}</Badge>
+                  )}
+                  {item.status === "DISCONTINUED" && (
+                    <Badge variant="outline" className="shrink-0 text-xs">Discontinued</Badge>
+                  )}
+
                   {/* Finish badge for paints */}
                   {item.finish && item.finish !== "Matte" && (
                     <Badge variant="outline" className="shrink-0 text-xs">
@@ -221,6 +229,9 @@ export function CatalogBrowser({
           </CommandGroup>
         )}
       </CommandList>
+      {type === "paint" && (
+        <p className="border-t px-3 py-2 text-[10px] leading-snug text-muted-foreground">{PAINTDEX_ATTRIBUTION}</p>
+      )}
     </CommandDialog>
   );
 }

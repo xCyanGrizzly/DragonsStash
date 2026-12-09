@@ -29,6 +29,7 @@ export interface PaintRow {
   purchaseDate: Date | null;
   notes: string | null;
   archived: boolean;
+  catalogueVariantId: string | null;
   vendor: { id: string; name: string } | null;
   location: { id: string; name: string } | null;
 }
