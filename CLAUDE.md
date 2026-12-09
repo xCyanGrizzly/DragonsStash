@@ -99,4 +99,6 @@ ESLint covers `src/` only. The `worker/`, `bot/`, `scripts/`, and `prisma/seed.t
 
 ## Testing
 
-No test framework is configured. Testing is manual.
+- App: `npm test` (vitest, `src/**/*.test.ts`). Prisma, `auth()` and `next/cache` are mocked via `src/test/mocks.ts`; tests never touch a database.
+- Worker: `cd worker && npm test`. Set `WORKER_TEMP_DIR` to a writable directory when `/tmp/zips` does not exist.
+- UI is still verified manually.
