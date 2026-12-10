@@ -29,6 +29,7 @@ import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
 import { AutocompleteInput } from "@/components/shared/autocomplete-input";
 import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface FilamentFormProps {
   filament?: {
@@ -48,12 +49,13 @@ interface FilamentFormProps {
     vendorId: string | null;
     locationId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function FilamentForm({ filament, vendors, locations, onSuccess }: FilamentFormProps) {
+export function FilamentForm({ filament, prefill, vendors, locations, onSuccess }: FilamentFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!filament;
 
@@ -61,11 +63,11 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(filamentSchema) as any,
     defaultValues: {
-      name: filament?.name ?? "",
-      brand: filament?.brand ?? "",
+      name: filament?.name ?? prefill?.name ?? "",
+      brand: filament?.brand ?? prefill?.brand ?? "",
       material: (filament?.material as FilamentInput["material"]) ?? "PLA",
-      color: filament?.color ?? "",
-      colorHex: filament?.colorHex ?? "#000000",
+      color: filament?.color ?? prefill?.color ?? "",
+      colorHex: filament?.colorHex ?? prefill?.colorHex ?? "#000000",
       diameter: filament?.diameter ?? 1.75,
       spoolWeight: filament?.spoolWeight ?? 1000,
       usedWeight: filament?.usedWeight ?? 0,

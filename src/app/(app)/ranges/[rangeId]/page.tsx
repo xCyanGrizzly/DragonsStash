@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getRangeDetail, type RangeDetailItem } from "@/data/range-progress.queries";
 import { FollowButton } from "../_components/follow-button";
+import { AddToWishlistButton } from "@/components/shared/add-to-wishlist-button";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export default async function RangeDetailPage({ params }: { params: Promise<{ ra
         <Card>
           <CardHeader><CardTitle className="text-base">Missing ({missing.length})</CardTitle></CardHeader>
           <CardContent>
-            {missing.map((i) => <ItemRow key={i.variantId} item={i} />)}
+            {missing.map((i) => <ItemRow key={i.variantId} item={i} action={<AddToWishlistButton variantId={i.variantId} />} />)}
           </CardContent>
         </Card>
         <Card>

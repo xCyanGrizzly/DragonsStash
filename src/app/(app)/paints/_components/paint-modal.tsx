@@ -9,11 +9,13 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PaintForm } from "./paint-form";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface PaintModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   paint?: Parameters<typeof PaintForm>[0]["paint"];
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
 }
@@ -22,6 +24,7 @@ export function PaintModal({
   open,
   onOpenChange,
   paint,
+  prefill,
   vendors,
   locations,
 }: PaintModalProps) {
@@ -39,6 +42,7 @@ export function PaintModal({
         <ScrollArea className="max-h-[70vh] pr-4">
           <PaintForm
             paint={paint}
+            prefill={prefill}
             vendors={vendors}
             locations={locations}
             onSuccess={() => onOpenChange(false)}

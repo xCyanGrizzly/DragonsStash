@@ -29,6 +29,7 @@ import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
 import { AutocompleteInput } from "@/components/shared/autocomplete-input";
 import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface ResinFormProps {
   resin?: {
@@ -46,12 +47,13 @@ interface ResinFormProps {
     vendorId: string | null;
     locationId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormProps) {
+export function ResinForm({ resin, prefill, vendors, locations, onSuccess }: ResinFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!resin;
 
@@ -59,11 +61,11 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(resinSchema) as any,
     defaultValues: {
-      name: resin?.name ?? "",
-      brand: resin?.brand ?? "",
+      name: resin?.name ?? prefill?.name ?? "",
+      brand: resin?.brand ?? prefill?.brand ?? "",
       resinType: (resin?.resinType as ResinInput["resinType"]) ?? "Standard",
-      color: resin?.color ?? "",
-      colorHex: resin?.colorHex ?? "#000000",
+      color: resin?.color ?? prefill?.color ?? "",
+      colorHex: resin?.colorHex ?? prefill?.colorHex ?? "#000000",
       bottleSize: resin?.bottleSize ?? 500,
       usedML: resin?.usedML ?? 0,
       cost: resin?.cost ?? undefined,

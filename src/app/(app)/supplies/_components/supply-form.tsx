@@ -26,6 +26,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { ColorSwatch } from "@/components/shared/color-swatch";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface SupplyFormProps {
   supply?: {
@@ -44,12 +45,13 @@ interface SupplyFormProps {
     vendorId: string | null;
     locationId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function SupplyForm({ supply, vendors, locations, onSuccess }: SupplyFormProps) {
+export function SupplyForm({ supply, prefill, vendors, locations, onSuccess }: SupplyFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!supply;
 
@@ -57,11 +59,11 @@ export function SupplyForm({ supply, vendors, locations, onSuccess }: SupplyForm
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(supplySchema) as any,
     defaultValues: {
-      name: supply?.name ?? "",
-      brand: supply?.brand ?? "",
+      name: supply?.name ?? prefill?.name ?? "",
+      brand: supply?.brand ?? prefill?.brand ?? "",
       category: (supply?.category as SupplyInput["category"]) ?? "Glitter",
-      color: supply?.color ?? "",
-      colorHex: supply?.colorHex ?? "",
+      color: supply?.color ?? prefill?.color ?? "",
+      colorHex: supply?.colorHex ?? prefill?.colorHex ?? "",
       totalAmount: supply?.totalAmount ?? SUPPLY_CATEGORY_DEFAULTS["Glitter"].totalAmount,
       usedAmount: supply?.usedAmount ?? 0,
       unit: supply?.unit ?? SUPPLY_CATEGORY_DEFAULTS["Glitter"].unit,

@@ -29,6 +29,7 @@ import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
 import { AutocompleteInput } from "@/components/shared/autocomplete-input";
 import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface PaintFormProps {
   paint?: {
@@ -48,12 +49,13 @@ interface PaintFormProps {
     locationId: string | null;
     catalogueVariantId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormProps) {
+export function PaintForm({ paint, prefill, vendors, locations, onSuccess }: PaintFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!paint;
 
@@ -61,11 +63,11 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(paintSchema) as any,
     defaultValues: {
-      name: paint?.name ?? "",
-      brand: paint?.brand ?? "",
+      name: paint?.name ?? prefill?.name ?? "",
+      brand: paint?.brand ?? prefill?.brand ?? "",
       line: paint?.line ?? "",
-      color: paint?.color ?? "",
-      colorHex: paint?.colorHex ?? "#000000",
+      color: paint?.color ?? prefill?.color ?? "",
+      colorHex: paint?.colorHex ?? prefill?.colorHex ?? "#000000",
       finish: (paint?.finish as PaintInput["finish"]) ?? "Matte",
       volumeML: paint?.volumeML ?? 17,
       usedML: paint?.usedML ?? 0,
@@ -76,7 +78,7 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
       notes: paint?.notes ?? "",
       vendorId: paint?.vendorId ?? "",
       locationId: paint?.locationId ?? "",
-      catalogueVariantId: paint?.catalogueVariantId ?? "",
+      catalogueVariantId: paint?.catalogueVariantId ?? prefill?.catalogueVariantId ?? "",
     },
   });
 

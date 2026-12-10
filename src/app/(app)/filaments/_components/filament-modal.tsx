@@ -9,11 +9,13 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FilamentForm } from "./filament-form";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface FilamentModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   filament?: Parameters<typeof FilamentForm>[0]["filament"];
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
 }
@@ -22,6 +24,7 @@ export function FilamentModal({
   open,
   onOpenChange,
   filament,
+  prefill,
   vendors,
   locations,
 }: FilamentModalProps) {
@@ -37,6 +40,7 @@ export function FilamentModal({
         <ScrollArea className="max-h-[70vh] pr-4">
           <FilamentForm
             filament={filament}
+            prefill={prefill}
             vendors={vendors}
             locations={locations}
             onSuccess={() => onOpenChange(false)}

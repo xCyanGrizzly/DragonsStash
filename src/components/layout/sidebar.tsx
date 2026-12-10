@@ -20,6 +20,7 @@ import {
   UserPlus,
   Library,
   Layers,
+  Heart,
   Flame,
   PanelLeftClose,
   PanelLeft,
@@ -45,6 +46,7 @@ const icons = {
   UserPlus,
   Library,
   Layers,
+  Heart,
 } as const;
 
 export function Sidebar() {
