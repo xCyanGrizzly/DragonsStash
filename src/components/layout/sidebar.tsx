@@ -21,6 +21,7 @@ import {
   Library,
   Layers,
   Heart,
+  Eye,
   Flame,
   PanelLeftClose,
   PanelLeft,
@@ -47,6 +48,7 @@ const icons = {
   Library,
   Layers,
   Heart,
+  Eye,
 } as const;
 
 export function Sidebar() {

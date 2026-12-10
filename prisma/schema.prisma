@@ -45,6 +45,7 @@ model User {
   manualUploads  ManualUpload[]
   rangeFollows   RangeFollow[]
   wishlistItems  WishlistItem[]
+  showcase       Showcase?
 }
 
 model Account {
@@ -1169,4 +1170,20 @@ model WishlistItem {
   @@index([userId])
   @@index([catalogueVariantId])
   @@map("wishlist_items")
+}
+
+/// Opt-in, read-only view of a user's collection. Off by default.
+model Showcase {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  enabled        Boolean   @default(false)
+  /// sha256 hex of the share token; the token itself is never stored.
+  shareTokenHash String?   @unique @db.VarChar(64)
+  shareCreatedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("showcases")
 }
