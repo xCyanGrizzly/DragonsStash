@@ -9,8 +9,8 @@ export const OFD_INDEX_URL = "https://api.openfilamentdatabase.org/api/v1/index.
 export const OFD_DUMP_URL = "https://api.openfilamentdatabase.org/json/all.json";
 
 const INDEX_MAX_BYTES = 1024 * 1024;
-/** 18.4 MB on 2026-12-10. */
-const DUMP_MAX_BYTES = 64 * 1024 * 1024;
+/** 18.4 MB on 2026-12-10; capped well under 64 MiB to limit the 1 GB worker's in-process parse memory. */
+const DUMP_MAX_BYTES = 32 * 1024 * 1024;
 const INDEX_TIMEOUT_MS = 30_000;
 const DUMP_TIMEOUT_MS = 120_000;
 const MAX_ERRORS = 2_000;

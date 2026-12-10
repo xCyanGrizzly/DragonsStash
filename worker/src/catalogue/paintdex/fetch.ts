@@ -1,4 +1,7 @@
+import { getBoundedJson, type ByteBudget, type FetchLike } from "../http.js";
 import { parsePaintdexFile, parsePaintdexRanges, type PaintdexPaint, type PaintdexRange, type ParseError } from "./schema.js";
+
+export type { FetchLike };
 
 const REPO = "s10-steve/paintdex";
 const API = `https://api.github.com/repos/${REPO}`;
@@ -13,8 +16,6 @@ const MAX_RECORDS = 50_000;
 const MAX_ERRORS = 1_000;
 const MAX_ERROR_RATIO = 0.1;
 
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
-
 export interface PaintdexSnapshot {
   ref: string;
   paints: PaintdexPaint[];
@@ -22,60 +23,8 @@ export interface PaintdexSnapshot {
   errors: ParseError[];
 }
 
-/** Tracks bytes read across every response in one `fetchPaintdexSnapshot` call. */
-interface ByteBudget {
-  total: number;
-}
-
-async function readBounded(res: Response, url: string, budget?: ByteBudget): Promise<string> {
-  const declared = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_BYTES) {
-    throw new Error(`${url} → response larger than ${MAX_BYTES} bytes`);
-  }
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BYTES) {
-      await reader.cancel();
-      throw new Error(`${url} → response larger than ${MAX_BYTES} bytes`);
-    }
-    if (budget && budget.total + total > MAX_TOTAL_BYTES) {
-      await reader.cancel();
-      throw new Error(`Paintdex: snapshot larger than ${MAX_TOTAL_BYTES} bytes`);
-    }
-    chunks.push(value);
-  }
-  if (budget) budget.total += total;
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-async function getJson(fetchImpl: FetchLike, url: string, budget?: ByteBudget): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetchImpl(url, {
-      headers: { "User-Agent": "DragonsStash-catalogue-sync", Accept: "application/json" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      redirect: "error",
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`${url} → ${msg}`, { cause: err });
-  }
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    throw new Error(`${url} → HTTP ${res.status}`);
-  }
-  const text = await readBounded(res, url, budget);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`${url} → invalid JSON`);
-  }
+function getJson(fetchImpl: FetchLike, url: string, budget: ByteBudget): Promise<unknown> {
+  return getBoundedJson(fetchImpl, url, { maxBytes: MAX_BYTES, timeoutMs: TIMEOUT_MS, budget });
 }
 
 /**
@@ -84,7 +33,7 @@ async function getJson(fetchImpl: FetchLike, url: string, budget?: ByteBudget): 
  * so a partial download can never look like paints disappearing upstream.
  */
 export async function fetchPaintdexSnapshot(fetchImpl: FetchLike = fetch): Promise<PaintdexSnapshot> {
-  const budget: ByteBudget = { total: 0 };
+  const budget: ByteBudget = { used: 0, max: MAX_TOTAL_BYTES, label: "Paintdex" };
   const refResponse = (await getJson(fetchImpl, `${API}/git/ref/heads/main`, budget)) as { object?: { sha?: unknown } } | null;
   const sha = refResponse?.object?.sha;
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
