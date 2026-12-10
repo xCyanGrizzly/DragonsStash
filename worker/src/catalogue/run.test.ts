@@ -64,6 +64,21 @@ describe("runPaintdexSync", () => {
     const res = await runPaintdexSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => snapshot });
     expect(res.status).toBe("SUCCEEDED");
   });
+
+  it("takes the shared apply lock around the apply transaction on a real run", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    db.$transaction.mockResolvedValue({ created: 1, updated: 0, unchanged: 0, unlisted: 0 });
+    const res = await runPaintdexSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => snapshot });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:paintdex");
+    expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:apply");
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:apply");
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:paintdex");
+    // The apply lock is released before the per-source lock (it only wraps the transaction).
+    const applyRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:apply");
+    const sourceRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:paintdex");
+    expect(applyRelease).toBeLessThan(sourceRelease);
+  });
 });
 
 const OLD = "66666666-6666-4666-8666-666666666666";
@@ -104,6 +119,17 @@ describe("runOfdSync", () => {
     const res = await runOfdSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => ofdSnapshot() });
     expect(res.status).toBe("SUCCEEDED");
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ timeout: 900_000 }));
+  });
+
+  it("takes the shared apply lock, distinct from the per-source lock, around the apply transaction", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    db.$transaction.mockResolvedValue({ created: 1, updated: 0, unchanged: 0, unlisted: 0 });
+    const res = await runOfdSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => ofdSnapshot() });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:ofd");
+    expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:apply");
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:apply");
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:ofd");
   });
 });
 

@@ -14,6 +14,38 @@ import type { CatalogueSourceKey } from "./payload.js";
 
 const log = childLogger("catalogue");
 
+/**
+ * Shared across sources, distinct from the per-source lock: serialises the
+ * apply transaction itself so a scheduled tick and a manually triggered
+ * `pg_notify` run (possibly for different sources) never apply at the same
+ * time, even though their per-source locks would otherwise let them.
+ */
+const APPLY_LOCK_KEY = "catalogue:apply";
+const APPLY_LOCK_POLL_MS = 2_000;
+const APPLY_LOCK_MAX_WAIT_MS = 20 * 60 * 1000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Waits for the shared apply lock, runs `fn`, then always releases it. */
+async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + APPLY_LOCK_MAX_WAIT_MS;
+  while (!(await tryAcquireLock(APPLY_LOCK_KEY))) {
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for the ${APPLY_LOCK_KEY} lock`);
+    await sleep(APPLY_LOCK_POLL_MS);
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      await releaseLock(APPLY_LOCK_KEY);
+    } catch (err) {
+      log.error({ err }, "Could not release catalogue apply lock");
+    }
+  }
+}
+
 export const PAINTDEX_SOURCE = {
   key: "paintdex",
   name: "Paintdex",
@@ -89,7 +121,9 @@ export async function runSourceSync(def: SyncDefinition, opts: { trigger: SyncTr
     let counts = prepared.counts;
     if (!opts.dryRun) {
       const now = new Date();
-      counts = await db.$transaction((tx) => prepared.apply(tx, now), { timeout: def.timeoutMs, maxWait: 30_000 });
+      counts = await withApplyLock(() =>
+        db.$transaction((tx) => prepared.apply(tx, now), { timeout: def.timeoutMs, maxWait: 30_000 }),
+      );
     }
 
     await db.catalogueSyncRun.update({
