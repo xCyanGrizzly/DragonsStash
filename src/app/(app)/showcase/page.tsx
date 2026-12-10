@@ -3,8 +3,9 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getShowcaseDirectory, getShowcaseSettings } from "@/data/showcase.queries";
+import { getMyReservations, getShowcaseDirectory, getShowcaseSettings } from "@/data/showcase.queries";
 import { ShowcaseSettingsCard } from "./_components/showcase-settings";
+import { ReserveButton } from "./_components/reserve-button";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,11 @@ export default async function ShowcasePage() {
   if (!session?.user?.id) redirect("/login");
   const userId = session.user.id;
 
-  const [settings, directory] = await Promise.all([getShowcaseSettings(userId), getShowcaseDirectory(userId)]);
+  const [settings, directory, reservations] = await Promise.all([
+    getShowcaseSettings(userId),
+    getShowcaseDirectory(userId),
+    getMyReservations(userId),
+  ]);
   const others = directory.filter((d) => !d.isSelf);
 
   return (
@@ -29,6 +34,22 @@ export default async function ShowcasePage() {
           ))}
         </CardContent>
       </Card>
+      {reservations.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Gifts you reserved</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            {reservations.map((r) => (
+              <div key={r.wishlistItemId} className="flex items-center gap-2 text-sm">
+                <span className="flex-1 truncate">
+                  {r.name}{r.brand ? ` · ${r.brand}` : ""} for{" "}
+                  <Link href={`/showcase/${r.ownerId}`} className="underline">{r.ownerName}</Link>
+                </span>
+                <ReserveButton itemId={r.wishlistItemId} reserved reservedByViewer />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

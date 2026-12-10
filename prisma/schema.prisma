@@ -43,9 +43,10 @@ model User {
   usedInvite     InviteCode?    @relation("InviteUser", fields: [usedInviteId], references: [id], onDelete: SetNull)
   usedInviteId   String?
   manualUploads  ManualUpload[]
-  rangeFollows   RangeFollow[]
-  wishlistItems  WishlistItem[]
-  showcase       Showcase?
+  rangeFollows     RangeFollow[]
+  wishlistItems    WishlistItem[]
+  showcase         Showcase?
+  giftReservations GiftReservation[]
 }
 
 model Account {
@@ -1164,12 +1165,27 @@ model WishlistItem {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
-  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalogueVariant ProductVariant?  @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+  reservation      GiftReservation?
 
   @@index([userId])
   @@index([catalogueVariantId])
   @@map("wishlist_items")
+}
+
+/// A logged-in user's promise to buy someone's wishlist item. The owner never sees who.
+model GiftReservation {
+  id             String   @id @default(cuid())
+  wishlistItemId String   @unique
+  reserverId     String
+  createdAt      DateTime @default(now())
+
+  wishlistItem WishlistItem @relation(fields: [wishlistItemId], references: [id], onDelete: Cascade)
+  reserver     User         @relation(fields: [reserverId], references: [id], onDelete: Cascade)
+
+  @@index([reserverId])
+  @@map("gift_reservations")
 }
 
 /// Opt-in, read-only view of a user's collection. Off by default.

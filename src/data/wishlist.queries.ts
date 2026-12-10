@@ -10,6 +10,7 @@ export async function getWishlist(userId: string): Promise<WishlistEntry[]> {
       id: true, kind: true, catalogueVariantId: true, name: true, brand: true, url: true,
       quantity: true, priority: true, note: true, purchasedAt: true, createdAt: true,
       catalogueVariant: { select: { colorHex: true, status: true } },
+      reservation: { select: { id: true } },
     },
   });
   return rows.map((r) => ({
@@ -26,6 +27,6 @@ export async function getWishlist(userId: string): Promise<WishlistEntry[]> {
     createdAt: r.createdAt,
     colorHex: r.catalogueVariant?.colorHex ?? null,
     catalogueStatus: r.catalogueVariant?.status ?? null,
-    reserved: false,
+    reserved: !!r.reservation,
   }));
 }

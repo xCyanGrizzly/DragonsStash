@@ -6,7 +6,7 @@ const { getRangeProgress } = vi.hoisted(() => ({ getRangeProgress: vi.fn() }));
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 vi.mock("@/data/range-progress.queries", () => ({ getRangeProgress }));
 
-import { getShowcaseByToken, getShowcaseByUserId, getShowcaseSettings } from "./showcase.queries";
+import { getShowcaseByToken, getShowcaseByUserId, getShowcaseSettings, getMyReservations } from "./showcase.queries";
 
 const FORBIDDEN = ["cost", "purchaseDate", "notes", "note", "vendor", "vendorId", "location", "locationId", "email", "hashedPassword"];
 
@@ -71,6 +71,45 @@ describe("getShowcaseByUserId", () => {
     expect(await getShowcaseByUserId("owner-1", "viewer-1")).toBeNull();
     expect(prismaMock.showcase.findFirst.mock.calls[0][0].where).toEqual({ userId: "owner-1", enabled: true });
     expect(prismaMock.paint.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("showcase reservations", () => {
+  it("selects only existence (never reserverId) for the owner and for an anonymous share-link visitor; selects reserverId only for another logged-in viewer", async () => {
+    prismaMock.showcase.findFirst.mockResolvedValue({ user: { id: "owner-1", name: "Sam" } });
+    primeCollection();
+
+    const reservedRow = (reservation: { id?: string; reserverId?: string }) => [{
+      id: "w1", kind: "PAINT", name: "Dragon Red", brand: "Vallejo", url: null, quantity: 1, priority: "HIGH",
+      catalogueVariant: null, reservation,
+    }];
+    prismaMock.wishlistItem.findMany
+      .mockResolvedValueOnce(reservedRow({ id: "g1" }))
+      .mockResolvedValueOnce(reservedRow({ id: "g1" }))
+      .mockResolvedValueOnce(reservedRow({ reserverId: "user-2" }));
+
+    const asOwner = await getShowcaseByUserId("owner-1", "owner-1");
+    expect(asOwner!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: false });
+    expect(JSON.stringify(asOwner)).not.toContain("user-2");
+    expect(prismaMock.wishlistItem.findMany.mock.calls[0][0].select.reservation).toEqual({ select: { id: true } });
+
+    const asVisitor = await getShowcaseByToken(generateShareToken());
+    expect(asVisitor!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: false });
+    expect(prismaMock.wishlistItem.findMany.mock.calls[1][0].select.reservation).toEqual({ select: { id: true } });
+
+    const asReserver = await getShowcaseByUserId("owner-1", "user-2");
+    expect(asReserver!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: true });
+    expect(prismaMock.wishlistItem.findMany.mock.calls[2][0].select.reservation).toEqual({ select: { reserverId: true } });
+  });
+
+  it("lists the viewer's own reservations with the owner's display name only", async () => {
+    prismaMock.giftReservation.findMany.mockResolvedValue([
+      { wishlistItem: { id: "w1", name: "Dragon Red", brand: "Vallejo", user: { id: "owner-1", name: null } } },
+    ]);
+    expect(await getMyReservations("user-2")).toEqual([
+      { wishlistItemId: "w1", name: "Dragon Red", brand: "Vallejo", ownerId: "owner-1", ownerName: "A Dragon's Stash collector" },
+    ]);
+    expect(prismaMock.giftReservation.findMany.mock.calls[0][0].where).toEqual({ reserverId: "user-2" });
   });
 });
 

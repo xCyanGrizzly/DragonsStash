@@ -32,4 +32,13 @@ describe("getWishlist", () => {
     const [e] = await getWishlist("user-1");
     expect(e).toMatchObject({ kind: null, colorHex: null, catalogueStatus: null });
   });
+
+  it("marks reserved items without ever selecting who reserved them", async () => {
+    prismaMock.wishlistItem.findMany.mockResolvedValue([{ ...row, reservation: { id: "g1", reserverId: "user-2" } }]);
+    const [e] = await getWishlist("user-1");
+    expect(prismaMock.wishlistItem.findMany.mock.calls[0][0].select.reservation).toEqual({ select: { id: true } });
+    expect(e.reserved).toBe(true);
+    expect(JSON.stringify(e)).not.toContain("user-2");
+    expect(JSON.stringify(e)).not.toContain("g1");
+  });
 });

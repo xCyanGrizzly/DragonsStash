@@ -40,6 +40,11 @@ async function loadShowcase(ownerId: string, ownerName: string | null, viewerId:
       select: {
         id: true, kind: true, name: true, brand: true, url: true, quantity: true, priority: true,
         catalogueVariant: { select: { colorHex: true } },
+        // Read only to compute reserved / reservedByViewer; toShowcaseWishlist never outputs it.
+        // The owner and anonymous share-link visitors (viewerId null or the owner) must NEVER have
+        // reserverId selected — only existence. Only a different logged-in viewer gets reserverId,
+        // to tell them apart from other reservers.
+        reservation: viewerId && viewerId !== ownerId ? { select: { reserverId: true } } : { select: { id: true } },
       },
     }),
     getRangeProgress(ownerId),
@@ -96,4 +101,29 @@ export async function getShowcaseDirectory(viewerId: string): Promise<ShowcaseDi
     select: OWNER_SELECT,
   });
   return rows.map((r) => ({ userId: r.user.id, name: displayName(r.user.name), isSelf: r.user.id === viewerId }));
+}
+
+export interface MyReservation {
+  wishlistItemId: string;
+  name: string;
+  brand: string | null;
+  ownerId: string;
+  ownerName: string;
+}
+
+/** The reserver's own list. Fine to carry the owner's display name here — this is the reserver's view, not the owner's. */
+export async function getMyReservations(reserverId: string): Promise<MyReservation[]> {
+  const rows = await prisma.giftReservation.findMany({
+    where: { reserverId },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: { wishlistItem: { select: { id: true, name: true, brand: true, user: { select: { id: true, name: true } } } } },
+  });
+  return rows.map((r) => ({
+    wishlistItemId: r.wishlistItem.id,
+    name: r.wishlistItem.name,
+    brand: r.wishlistItem.brand,
+    ownerId: r.wishlistItem.user.id,
+    ownerName: displayName(r.wishlistItem.user.name),
+  }));
 }
