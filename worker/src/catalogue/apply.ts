@@ -3,17 +3,7 @@ import type { ImportPlan } from "./plan.js";
 import type { NormalisedPaint } from "./normalise.js";
 import type { PaintdexRange } from "./paintdex/schema.js";
 import { slugify } from "./normalise.js";
-
-export interface ApplyCounts {
-  created: number;
-  updated: number;
-  unchanged: number;
-  unlisted: number;
-}
-
-function statusOf(p: NormalisedPaint) {
-  return p.discontinued ? ("DISCONTINUED" as const) : ("ACTIVE" as const);
-}
+import { type ApplyCounts, countsOf, markMissing, recordCreated, recordUpdated, statusOf, touchUnchanged } from "./source-records.js";
 
 /** Upsert brands and ranges; returns lookups keyed by brand slug and `${brandSlug}|${rangeSlug}`. */
 async function ensureBrandsAndRanges(
@@ -72,30 +62,17 @@ export async function applyPaintImport(
       },
       include: { variants: { select: { id: true } } },
     });
-    await tx.sourceRecord.create({
-      data: {
-        sourceId,
-        externalId: p.externalId,
-        variantId: product.variants[0].id,
-        contentHash: p.contentHash,
-        payload: p as unknown as Prisma.InputJsonValue,
-        lastSeenAt: now,
-      },
-    });
+    await recordCreated(tx, sourceId, p, product.variants[0].id, now);
   }
 
   for (const p of plan.update) {
-    const record = await tx.sourceRecord.update({
-      where: { sourceId_externalId: { sourceId, externalId: p.externalId } },
-      data: { contentHash: p.contentHash, payload: p as unknown as Prisma.InputJsonValue, lastSeenAt: now, missingSince: null },
-      select: { variantId: true, variant: { select: { productId: true } } },
-    });
+    const { variantId, productId } = await recordUpdated(tx, sourceId, p, now);
     await tx.productVariant.update({
-      where: { id: record.variantId },
+      where: { id: variantId },
       data: { code: p.code, colorHex: p.colorHex, status: statusOf(p) },
     });
     await tx.catalogueProduct.update({
-      where: { id: record.variant.productId },
+      where: { id: productId },
       data: {
         brandId: brandIds.get(p.brandSlug)!,
         rangeId: rangeIds.get(`${p.brandSlug}|${p.rangeSlug}`) ?? null,
@@ -107,31 +84,8 @@ export async function applyPaintImport(
     });
   }
 
-  if (plan.unchanged.length > 0) {
-    await tx.sourceRecord.updateMany({
-      where: { sourceId, externalId: { in: plan.unchanged } },
-      data: { lastSeenAt: now },
-    });
-  }
+  await touchUnchanged(tx, sourceId, plan.unchanged, now);
+  await markMissing(tx, sourceId, plan.missing, now);
 
-  if (plan.missing.length > 0) {
-    const records = await tx.sourceRecord.findMany({
-      where: { sourceId, externalId: { in: plan.missing } },
-      select: { variantId: true, variant: { select: { productId: true } } },
-    });
-    await tx.sourceRecord.updateMany({
-      where: { sourceId, externalId: { in: plan.missing } },
-      data: { missingSince: now },
-    });
-    await tx.productVariant.updateMany({
-      where: { id: { in: records.map((r) => r.variantId) } },
-      data: { status: "UNLISTED" },
-    });
-    await tx.catalogueProduct.updateMany({
-      where: { id: { in: records.map((r) => r.variant.productId) } },
-      data: { status: "UNLISTED" },
-    });
-  }
-
-  return { created: plan.create.length, updated: plan.update.length, unchanged: plan.unchanged.length, unlisted: plan.missing.length };
+  return countsOf(plan);
 }

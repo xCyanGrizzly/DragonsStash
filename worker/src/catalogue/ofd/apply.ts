@@ -1,20 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import type { ApplyCounts } from "../apply.js";
+import { type ApplyCounts, countsOf, markMissing, recordCreated, recordUpdated, statusOf, touchUnchanged } from "../source-records.js";
 import type { ImportPlan } from "../plan.js";
 import type { NormalisedSpool, Rename } from "./normalise.js";
-
-/** Keeps every `IN (…)` list far below PostgreSQL's 65535 bind-parameter limit. */
-const CHUNK = 5_000;
-
-function chunk<T>(xs: T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += CHUNK) out.push(xs.slice(i, i + CHUNK));
-  return out;
-}
-
-function statusOf(s: NormalisedSpool) {
-  return s.discontinued ? ("DISCONTINUED" as const) : ("ACTIVE" as const);
-}
 
 function variantData(s: NormalisedSpool) {
   return {
@@ -93,44 +80,17 @@ export async function applyFilamentImport(
       data: { kind: "FILAMENT", ...productData(s), variants: { create: variantData(s) } },
       include: { variants: { select: { id: true } } },
     });
-    await tx.sourceRecord.create({
-      data: {
-        sourceId,
-        externalId: s.externalId,
-        variantId: product.variants[0].id,
-        contentHash: s.contentHash,
-        payload: s as unknown as Prisma.InputJsonValue,
-        lastSeenAt: now,
-      },
-    });
+    await recordCreated(tx, sourceId, s, product.variants[0].id, now);
   }
 
   for (const s of plan.update) {
-    const record = await tx.sourceRecord.update({
-      where: { sourceId_externalId: { sourceId, externalId: s.externalId } },
-      data: { contentHash: s.contentHash, payload: s as unknown as Prisma.InputJsonValue, lastSeenAt: now, missingSince: null },
-      select: { variantId: true, variant: { select: { productId: true } } },
-    });
-    await tx.productVariant.update({ where: { id: record.variantId }, data: variantData(s) });
-    await tx.catalogueProduct.update({ where: { id: record.variant.productId }, data: productData(s) });
+    const { variantId, productId } = await recordUpdated(tx, sourceId, s, now);
+    await tx.productVariant.update({ where: { id: variantId }, data: variantData(s) });
+    await tx.catalogueProduct.update({ where: { id: productId }, data: productData(s) });
   }
 
-  for (const ids of chunk(plan.unchanged)) {
-    await tx.sourceRecord.updateMany({ where: { sourceId, externalId: { in: ids } }, data: { lastSeenAt: now } });
-  }
+  await touchUnchanged(tx, sourceId, plan.unchanged, now);
+  await markMissing(tx, sourceId, plan.missing, now);
 
-  for (const ids of chunk(plan.missing)) {
-    const records = await tx.sourceRecord.findMany({
-      where: { sourceId, externalId: { in: ids } },
-      select: { variantId: true, variant: { select: { productId: true } } },
-    });
-    await tx.sourceRecord.updateMany({ where: { sourceId, externalId: { in: ids } }, data: { missingSince: now } });
-    await tx.productVariant.updateMany({ where: { id: { in: records.map((r) => r.variantId) } }, data: { status: "UNLISTED" } });
-    await tx.catalogueProduct.updateMany({
-      where: { id: { in: records.map((r) => r.variant.productId) } },
-      data: { status: "UNLISTED" },
-    });
-  }
-
-  return { created: plan.create.length, updated: plan.update.length, unchanged: plan.unchanged.length, unlisted: plan.missing.length };
+  return countsOf(plan);
 }

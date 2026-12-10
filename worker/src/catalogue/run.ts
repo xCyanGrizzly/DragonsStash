@@ -4,8 +4,9 @@ import { tryAcquireLock, releaseLock } from "../db/locks.js";
 import { childLogger } from "../util/logger.js";
 import { fetchPaintdexSnapshot, type PaintdexSnapshot } from "./paintdex/fetch.js";
 import { normalisePaintdexPaint } from "./normalise.js";
-import { planImport, type ImportPlan } from "./plan.js";
-import { applyPaintImport, type ApplyCounts } from "./apply.js";
+import { planImport } from "./plan.js";
+import { applyPaintImport } from "./apply.js";
+import { type ApplyCounts, countsOf } from "./source-records.js";
 import { fetchOfdSnapshot, type OfdSnapshot } from "./ofd/fetch.js";
 import { applyRenames, normaliseOfdSpool, resolveMoves } from "./ofd/normalise.js";
 import { applyFilamentImport } from "./ofd/apply.js";
@@ -63,10 +64,6 @@ export interface SyncDefinition {
   /** Interactive transaction timeout for the apply step. */
   timeoutMs: number;
   prepare: (sourceId: string) => Promise<PreparedSync>;
-}
-
-function countsOf<T>(plan: ImportPlan<T>): ApplyCounts {
-  return { created: plan.create.length, updated: plan.update.length, unchanged: plan.unchanged.length, unlisted: plan.missing.length };
 }
 
 /**
