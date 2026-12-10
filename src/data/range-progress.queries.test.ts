@@ -3,7 +3,7 @@ import { prismaMock } from "@/test/mocks";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { getRangeProgress, getRangeDetail, getNewInFollowedRanges } from "./range-progress.queries";
+import { getRangeProgress, getRangeDetail, getNewInFollowedRanges, getAllPaintRanges } from "./range-progress.queries";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -130,5 +130,31 @@ describe("getNewInFollowedRanges", () => {
     const res = await getNewInFollowedRanges("user-1", now);
     expect(res).toHaveLength(1);
     expect(res[0]).toMatchObject({ variantId: "v9", firstSeenAt: new Date("2026-12-15T00:00:00Z") });
+  });
+});
+
+describe("getAllPaintRanges", () => {
+  it("lists every listed PAINT range with its follow state, regardless of ownership", async () => {
+    prismaMock.productRange.findMany.mockResolvedValue([
+      { id: "r1", name: "Base", discontinued: false, brand: { name: "Warhammer" } },
+      { id: "r2", name: "Air", discontinued: true, brand: { name: "Vallejo" } },
+    ]);
+    prismaMock.rangeFollow.findMany.mockResolvedValue([{ rangeId: "r2" }]);
+
+    expect(await getAllPaintRanges("user-1")).toEqual([
+      { rangeId: "r1", rangeName: "Base", brandName: "Warhammer", discontinued: false, followed: false },
+      { rangeId: "r2", rangeName: "Air", brandName: "Vallejo", discontinued: true, followed: true },
+    ]);
+    expect(prismaMock.productRange.findMany.mock.calls[0][0].where).toEqual({
+      kind: "PAINT",
+      products: { some: { status: { not: "UNLISTED" } } },
+    });
+    expect(prismaMock.rangeFollow.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1" });
+  });
+
+  it("returns an empty list when nothing is listed", async () => {
+    prismaMock.productRange.findMany.mockResolvedValue([]);
+    prismaMock.rangeFollow.findMany.mockResolvedValue([]);
+    expect(await getAllPaintRanges("user-1")).toEqual([]);
   });
 });

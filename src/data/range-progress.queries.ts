@@ -33,6 +33,14 @@ export interface RangeDetail {
   items: RangeDetailItem[];
 }
 
+export interface BrowsableRange {
+  rangeId: string;
+  rangeName: string;
+  brandName: string;
+  discontinued: boolean;
+  followed: boolean;
+}
+
 export interface NewRelease {
   variantId: string;
   name: string;
@@ -113,6 +121,26 @@ export async function getRangeProgress(userId: string): Promise<RangeProgress[]>
       followed: followed.has(r.id),
     }))
     .sort((a, b) => a.brandName.localeCompare(b.brandName) || a.rangeName.localeCompare(b.rangeName));
+}
+
+/** Every PAINT range with at least one listed product, for browsing and following ranges you don't own anything in yet. */
+export async function getAllPaintRanges(userId: string): Promise<BrowsableRange[]> {
+  const [ranges, follows] = await Promise.all([
+    prisma.productRange.findMany({
+      where: { kind: "PAINT", products: { some: { status: LISTED } } },
+      orderBy: [{ brand: { name: "asc" } }, { name: "asc" }],
+      select: { id: true, name: true, discontinued: true, brand: { select: { name: true } } },
+    }),
+    prisma.rangeFollow.findMany({ where: { userId }, select: { rangeId: true } }),
+  ]);
+  const followed = new Set(follows.map((f) => f.rangeId));
+  return ranges.map((r) => ({
+    rangeId: r.id,
+    rangeName: r.name,
+    brandName: r.brand.name,
+    discontinued: r.discontinued,
+    followed: followed.has(r.id),
+  }));
 }
 
 export async function getRangeDetail(userId: string, rangeId: string, now = new Date()): Promise<RangeDetail | null> {

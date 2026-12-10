@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getRangeProgress, getNewInFollowedRanges } from "@/data/range-progress.queries";
+import { getRangeProgress, getNewInFollowedRanges, getAllPaintRanges } from "@/data/range-progress.queries";
 import { FollowButton } from "./_components/follow-button";
 
 export const dynamic = "force-dynamic";
@@ -14,10 +14,18 @@ export default async function RangesPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const [ranges, fresh] = await Promise.all([
+  const [ranges, fresh, allRanges] = await Promise.all([
     getRangeProgress(session.user.id),
     getNewInFollowedRanges(session.user.id),
+    getAllPaintRanges(session.user.id),
   ]);
+
+  const byBrand = new Map<string, typeof allRanges>();
+  for (const r of allRanges) {
+    const list = byBrand.get(r.brandName);
+    if (list) list.push(r);
+    else byBrand.set(r.brandName, [r]);
+  }
 
   return (
     <div className="space-y-6">
@@ -72,6 +80,31 @@ export default async function RangesPage() {
             );
           })}
         </div>
+      )}
+
+      {byBrand.size > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">All paint ranges</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {[...byBrand.entries()].map(([brandName, brandRanges]) => (
+              <div key={brandName} className="space-y-2">
+                <p className="text-sm font-medium">{brandName}</p>
+                <div className="space-y-1">
+                  {brandRanges.map((r) => (
+                    <div key={r.rangeId} className="flex items-center justify-between gap-2">
+                      <Link href={`/ranges/${r.rangeId}`} className="text-sm hover:underline">
+                        {r.rangeName}{r.discontinued ? " · discontinued" : ""}
+                      </Link>
+                      <FollowButton rangeId={r.rangeId} followed={r.followed} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </div>
   );
