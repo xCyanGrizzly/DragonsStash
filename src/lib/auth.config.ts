@@ -12,8 +12,10 @@ export default {
         nextUrl.pathname.startsWith("/login") || nextUrl.pathname.startsWith("/register");
       const isApiAuth = nextUrl.pathname.startsWith("/api/auth");
       const isHealth = nextUrl.pathname.startsWith("/api/health");
+      // Public, read-only showcase links. The page itself 404s unless the token matches an enabled showcase.
+      const isShare = nextUrl.pathname.startsWith("/share/");
 
-      if (isHealth || isApiAuth) return true;
+      if (isHealth || isApiAuth || isShare) return true;
       if (isAuthPage) {
         if (isLoggedIn) return Response.redirect(new URL("/dashboard", nextUrl));
         return true;
