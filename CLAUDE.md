@@ -61,7 +61,8 @@ Services communicate asynchronously via `pg_notify` (e.g., on-demand channel fet
 
 ### App Source Layout (`src/`)
 - `app/(auth)/` — Login/register pages (public)
-- `app/(app)/` — Protected routes behind auth middleware (dashboard, filaments, resins, paints, supplies, vendors, locations, settings, stls, telegram, usage)
+- `app/(app)/` — Protected routes behind auth middleware (dashboard, filaments, resins, paints, supplies, vendors, locations, settings, stls, telegram, usage, catalogue, ranges, wishlist, showcase)
+- `app/share/[token]` — Public, read-only, `noindex` showcase reached by a secret share link (allowed through the auth middleware; no mutations)
 - `app/api/` — API routes (NextAuth, health check, bot endpoints)
 - `data/` — Server-side Prisma query functions (`*.queries.ts`), one file per domain model
 - `schemas/` — Zod validation schemas, one file per domain model
@@ -79,7 +80,8 @@ Services communicate asynchronously via `pg_notify` (e.g., on-demand channel fet
 - **Modal-based CRUD** — add/edit forms use dialog modals, not separate pages.
 - **TanStack Table** with server-side pagination for all inventory tables.
 - **All Prisma PKs use `cuid()`** string IDs.
-- **Catalogue vs inventory** — `Catalogue*`/`ProductVariant` tables are global and only written by the worker. Inventory rows (`Paint`, …) may point at a variant via `catalogueVariantId`; catalogue price is never copied into `cost`.
+- **Catalogue vs inventory** — `Catalogue*`/`ProductVariant` tables are global and only written by the worker. Inventory rows (`Paint`, `Filament`) may point at a variant via `catalogueVariantId`; catalogue price is never copied into `cost`.
+- **Wishlist, showcase, share links** — Wishlist/showcase reads select explicit columns and never return cost, purchase date, notes, vendor, location or (to the owner) who reserved a gift. Mutations are keyed on the session user (`updateMany`/`deleteMany where {id, userId}`). Share tokens are stored only as SHA-256 hashes; revoke clears, regenerate rotates. Gift reservations need a logged-in user.
 
 ### Worker Pipeline
 1. Authenticate Telegram account via TDLib (SMS code flow, managed via admin UI)
@@ -89,7 +91,7 @@ Services communicate asynchronously via `pg_notify` (e.g., on-demand channel fet
 5. Split files >2GB, upload to destination channel, track progress
 
 ### Catalogue Sync (worker/src/catalogue)
-Daily (and on `pg_notify('catalogue_sync', '{"sourceKey":"paintdex","dryRun":false}')`) the worker downloads a pinned Paintdex commit, validates it, diffs it against `catalogue_source_records` and applies the result in one transaction under the advisory lock `catalogue:paintdex`. It never deletes catalogue rows (missing → UNLISTED) and never writes inventory tables. Manual run: `cd worker && DATABASE_URL=… npx tsx src/catalogue/cli.ts [--dry-run]`.
+Two sources, each synced daily and on `pg_notify('catalogue_sync', '{"sourceKey":"paintdex"|"ofd","dryRun":false}')` (the admin Catalogue page sends these): Paintdex (paints, pinned commit) and the Open Filament Database (filament spools, one bounded JSON dump from `api.openfilamentdatabase.org`, version-checked against its index). `runSourceSync` validates, diffs against `catalogue_source_records` and applies in one transaction under the advisory lock `catalogue:<sourceKey>`. It never deletes catalogue rows (missing → UNLISTED), follows OFD renames (`moved_from`) instead of re-creating, and never writes inventory, wishlist or reservation tables. Manual run: `cd worker && DATABASE_URL=… npx tsx src/catalogue/cli.ts [--source=paintdex|ofd] [--dry-run]`.
 
 ### ESLint Scope
 ESLint covers `src/` only. The `worker/`, `bot/`, `scripts/`, and `prisma/seed.ts` directories are excluded from linting.
