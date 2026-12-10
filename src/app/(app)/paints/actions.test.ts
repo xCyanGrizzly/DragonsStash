@@ -14,7 +14,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("createPaint catalogue link", () => {
   it("stores the catalogue variant when it exists", async () => {
     signedIn("user-1");
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "ACTIVE" } });
     prismaMock.paint.create.mockResolvedValue({ id: "paint-1" });
     const res = await createPaint({ ...valid, catalogueVariantId: "v1" });
     expect(res.success).toBe(true);

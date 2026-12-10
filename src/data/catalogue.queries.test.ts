@@ -13,7 +13,7 @@ describe("resolveCatalogueVariantId", () => {
     expect(await resolveCatalogueVariantId(undefined)).toEqual({ ok: true, id: null });
   });
   it("accepts an existing variant", async () => {
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "ACTIVE" } });
     expect(await resolveCatalogueVariantId("v1")).toEqual({ ok: true, id: "v1" });
   });
   it("rejects an unknown variant", async () => {
@@ -21,7 +21,7 @@ describe("resolveCatalogueVariantId", () => {
     expect(await resolveCatalogueVariantId("forged")).toEqual({ ok: false });
   });
   it("only resolves variants belonging to a PAINT product", async () => {
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "ACTIVE" } });
     await resolveCatalogueVariantId("v1");
     expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
       id: "v1",
@@ -29,7 +29,7 @@ describe("resolveCatalogueVariantId", () => {
     });
   });
   it("resolves filament variants only when asked for FILAMENT", async () => {
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v9" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v9", status: "ACTIVE", product: { status: "ACTIVE" } });
     expect(await resolveCatalogueVariantId("v9", "FILAMENT")).toEqual({ ok: true, id: "v9" });
     expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: "v9", product: { kind: "FILAMENT" } });
   });
@@ -38,7 +38,7 @@ describe("resolveCatalogueVariantId", () => {
     expect(await resolveCatalogueVariantId("v1")).toEqual({ ok: false });
   });
   it("keeps an unchanged link to a variant that has since gone UNLISTED", async () => {
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "UNLISTED" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "UNLISTED", product: { status: "ACTIVE" } });
     expect(await resolveCatalogueVariantId("v1", "PAINT", "v1")).toEqual({ ok: true, id: "v1" });
   });
   it("still refuses an UNLISTED variant when switching from a different existing link", async () => {

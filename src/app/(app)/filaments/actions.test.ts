@@ -80,7 +80,7 @@ describe("filament actions", () => {
 
   it("links a created filament to a FILAMENT catalogue variant and keeps the user's cost", async () => {
     signedIn("user-1");
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "ACTIVE" } });
     prismaMock.filament.create.mockResolvedValue({ id: "f1" });
     expect(await createFilament({ ...valid, catalogueVariantId: "v1" })).toEqual({ success: true, data: { id: "f1" } });
     expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: "v1", product: { kind: "FILAMENT" } });

@@ -78,4 +78,20 @@ describe("toInventoryPrefill", () => {
     expect(p.emptySpoolWeight).toBeUndefined();
     expect(Object.keys(p)).not.toContain("cost");
   });
+
+  it("slices the paint line to 64 chars to match the Paint.line column width", () => {
+    const longRangeName = "x".repeat(100);
+    const p = toInventoryPrefill({
+      ...base,
+      kind: "PAINT",
+      name: "Red Paint",
+      brand: "Brand",
+      colorHex: "#FF0000",
+      catalogueVariantId: "v1",
+      line: longRangeName,
+      volume: 15,
+    });
+    expect(p.line).toHaveLength(64);
+    expect(p.line).toBe("x".repeat(64));
+  });
 });

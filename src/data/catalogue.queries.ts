@@ -17,9 +17,13 @@ export async function resolveCatalogueVariantId(
   existingId?: string | null,
 ): Promise<{ ok: true; id: string | null } | { ok: false }> {
   if (!input) return { ok: true, id: null };
-  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind } }, select: { id: true, status: true } });
+  const v = await prisma.productVariant.findFirst({
+    where: { id: input, product: { kind } },
+    select: { id: true, status: true, product: { select: { status: true } } },
+  });
   if (!v) return { ok: false };
   if (v.status === "UNLISTED" && input !== existingId) return { ok: false };
+  if (v.product.status === "UNLISTED" && input !== existingId) return { ok: false };
   return { ok: true, id: v.id };
 }
 
@@ -109,7 +113,7 @@ export async function searchCataloguePaints(
       type: "paint" as const,
       color: p.name,
       colorHex: v.colorHex ?? undefined,
-      line: p.range?.name,
+      line: p.range?.name?.slice(0, 64),
       finish: paintTypeToFinish(p.paintType, p.metallic),
       volume: v.volumeMl ?? undefined,
       productCode: v.code ?? undefined,

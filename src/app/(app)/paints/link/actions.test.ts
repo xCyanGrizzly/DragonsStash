@@ -57,6 +57,30 @@ describe("linkPaintToVariant", () => {
     expect(await linkPaintToVariant("paint-1", "v1")).toEqual({ success: false, error: "Not found" });
   });
 
+  it("refuses to link an UNLISTED variant", async () => {
+    signedIn("user-1");
+    prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue(null);
+    expect(await linkPaintToVariant("paint-1", "v-unlisted")).toEqual({ success: false, error: "Catalogue item not found" });
+    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: "v-unlisted",
+      status: { not: "UNLISTED" },
+      product: { kind: "PAINT", status: { not: "UNLISTED" } },
+    });
+  });
+
+  it("refuses to link a variant whose product is UNLISTED", async () => {
+    signedIn("user-1");
+    prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
+    prismaMock.productVariant.findFirst.mockResolvedValue(null);
+    expect(await linkPaintToVariant("paint-1", "v1")).toEqual({ success: false, error: "Catalogue item not found" });
+    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: "v1",
+      status: { not: "UNLISTED" },
+      product: { kind: "PAINT", status: { not: "UNLISTED" } },
+    });
+  });
+
   it("rejects a malformed variant id without touching the database", async () => {
     signedIn("user-1");
     prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });

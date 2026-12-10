@@ -24,7 +24,10 @@ export async function linkPaintToVariant(paintId: string, variantId: string): Pr
   const owned = await ownPaint(paintId);
   if ("error" in owned) return { success: false, error: owned.error };
   if (!isValidId(variantId)) return { success: false, error: "Catalogue item not found" };
-  const variant = await prisma.productVariant.findFirst({ where: { id: variantId, product: { kind: "PAINT" } }, select: { id: true } });
+  const variant = await prisma.productVariant.findFirst({
+    where: { id: variantId, status: { not: "UNLISTED" }, product: { kind: "PAINT", status: { not: "UNLISTED" } } },
+    select: { id: true },
+  });
   if (!variant) return { success: false, error: "Catalogue item not found" };
 
   const result = await prisma.paint.updateMany({

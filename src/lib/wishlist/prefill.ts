@@ -40,7 +40,7 @@ export function toInventoryPrefill(entry: PrefillSource): InventoryPrefill {
     diameter: isFilament ? (entry.diameter ?? undefined) : undefined,
     spoolWeight: isFilament ? (entry.spoolWeight ?? undefined) : undefined,
     emptySpoolWeight: isFilament ? (entry.emptySpoolWeight ?? undefined) : undefined,
-    line: isPaint ? (entry.line ?? undefined) : undefined,
+    line: isPaint ? (entry.line?.slice(0, 64) ?? undefined) : undefined,
     volume: isPaint ? (entry.volume ?? undefined) : undefined,
   };
 }

@@ -129,6 +129,7 @@ export async function getAllPaintRanges(userId: string): Promise<BrowsableRange[
     prisma.productRange.findMany({
       where: { kind: "PAINT", products: { some: { status: LISTED } } },
       orderBy: [{ brand: { name: "asc" } }, { name: "asc" }],
+      take: 1000,
       select: { id: true, name: true, discontinued: true, brand: { select: { name: true } } },
     }),
     prisma.rangeFollow.findMany({ where: { userId }, select: { rangeId: true } }),
