@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { isNewRelease, NEW_RELEASE_WINDOW_DAYS } from "@/lib/catalogue/new-release";
 
 export interface RangeProgress {
@@ -177,15 +178,25 @@ export async function getNewInFollowedRanges(userId: string, now = new Date()): 
   if (follows.length === 0) return [];
   const since = new Date(now.getTime() - NEW_RELEASE_WINDOW_DAYS * DAY_MS);
 
-  const [records, baselines, owned] = await Promise.all([
+  // Baselines first: a source with no successful real import yet can never have a
+  // "new" record (see isNewRelease), so it's dropped from the query rather than
+  // fetched and thrown away after `take`.
+  const baselines = await sourceBaselines();
+  const sourceConditions: Prisma.SourceRecordWhereInput[] = [...baselines.entries()].map(([sourceId, baseline]) => ({
+    sourceId,
+    firstSeenAt: { gt: baseline, gte: since, lte: now },
+  }));
+  if (sourceConditions.length === 0) return [];
+
+  const [records, owned] = await Promise.all([
     prisma.sourceRecord.findMany({
       where: {
-        firstSeenAt: { gte: since },
+        OR: sourceConditions,
         missingSince: null,
-        variant: { status: LISTED, product: { kind: "PAINT", rangeId: { in: follows.map((f) => f.rangeId) } } },
+        variant: { status: LISTED, product: { kind: "PAINT", status: LISTED, rangeId: { in: follows.map((f) => f.rangeId) } } },
       },
       orderBy: { firstSeenAt: "desc" },
-      take: 200,
+      take: 400,
       select: {
         sourceId: true,
         firstSeenAt: true,
@@ -197,22 +208,32 @@ export async function getNewInFollowedRanges(userId: string, now = new Date()): 
         },
       },
     }),
-    sourceBaselines(),
     ownedVariantIds(userId),
   ]);
 
-  return records.flatMap((r) => {
-    const range = r.variant.product.range;
-    if (!range || !isNewRelease(r.firstSeenAt, baselines.get(r.sourceId) ?? null, now)) return [];
-    return [{
-      variantId: r.variant.id,
-      name: r.variant.product.name,
-      colorHex: r.variant.colorHex,
-      rangeId: range.id,
-      rangeName: range.name,
-      brandName: range.brand.name,
-      firstSeenAt: r.firstSeenAt,
-      owned: owned.has(r.variant.id),
-    }];
-  });
+  // The same catalogue variant can be matched by more than one source's record;
+  // collapse to one entry per product/variant, keeping its earliest sighting.
+  const byVariant = new Map<string, (typeof records)[number]>();
+  for (const r of records) {
+    const existing = byVariant.get(r.variant.id);
+    if (!existing || r.firstSeenAt.getTime() < existing.firstSeenAt.getTime()) byVariant.set(r.variant.id, r);
+  }
+
+  return [...byVariant.values()]
+    .flatMap((r) => {
+      const range = r.variant.product.range;
+      if (!range) return [];
+      return [{
+        variantId: r.variant.id,
+        name: r.variant.product.name,
+        colorHex: r.variant.colorHex,
+        rangeId: range.id,
+        rangeName: range.name,
+        brandName: range.brand.name,
+        firstSeenAt: r.firstSeenAt,
+        owned: owned.has(r.variant.id),
+      }];
+    })
+    .sort((a, b) => b.firstSeenAt.getTime() - a.firstSeenAt.getTime())
+    .slice(0, 200);
 }

@@ -78,7 +78,14 @@ describe("getNewInFollowedRanges", () => {
     expect(prismaMock.sourceRecord.findMany).not.toHaveBeenCalled();
   });
 
-  it("drops records from the initial import even inside the window", async () => {
+  it("returns nothing when no source has completed a real import yet (no baseline to filter by)", async () => {
+    prismaMock.rangeFollow.findMany.mockResolvedValue([{ rangeId: "r1" }]);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue([]);
+    expect(await getNewInFollowedRanges("user-1")).toEqual([]);
+    expect(prismaMock.sourceRecord.findMany).not.toHaveBeenCalled();
+  });
+
+  it("applies the per-source baseline filter in the query itself, before take", async () => {
     const now = new Date("2026-12-20T00:00:00Z");
     prismaMock.rangeFollow.findMany.mockResolvedValue([{ rangeId: "r1" }]);
     prismaMock.paint.findMany.mockResolvedValue([]);
@@ -86,17 +93,42 @@ describe("getNewInFollowedRanges", () => {
     const variant = (id: string, name: string) => ({
       id, colorHex: "#000000", product: { name, range: { id: "r1", name: "Base", brand: { name: "Warhammer" } } },
     });
+    // The initial-import record is excluded by the query's own `where`, not by
+    // post-filtering in JS, so the mock only returns what a correct query would.
     prismaMock.sourceRecord.findMany.mockResolvedValue([
       { sourceId: "s1", firstSeenAt: new Date("2026-12-18T00:00:00Z"), variant: variant("v9", "New Red") },
-      { sourceId: "s1", firstSeenAt: new Date("2026-12-10T08:08:35Z"), variant: variant("v1", "Abaddon Black") },
     ]);
 
     const res = await getNewInFollowedRanges("user-1", now);
     expect(res.map((r) => r.variantId)).toEqual(["v9"]);
-    expect(prismaMock.sourceRecord.findMany.mock.calls[0][0].where).toMatchObject({
+    expect(prismaMock.sourceRecord.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{
+        sourceId: "s1",
+        firstSeenAt: { gt: new Date("2026-12-10T08:08:40Z"), gte: new Date("2026-11-20T00:00:00Z"), lte: now },
+      }],
       missingSince: null,
-      firstSeenAt: { gte: new Date("2026-11-20T00:00:00Z") },
-      variant: { status: { not: "UNLISTED" }, product: { kind: "PAINT", rangeId: { in: ["r1"] } } },
+      variant: { status: { not: "UNLISTED" }, product: { kind: "PAINT", status: { not: "UNLISTED" }, rangeId: { in: ["r1"] } } },
     });
+  });
+
+  it("collapses one variant matched by more than one source's record into a single entry, keeping the earliest sighting", async () => {
+    const now = new Date("2026-12-20T00:00:00Z");
+    prismaMock.rangeFollow.findMany.mockResolvedValue([{ rangeId: "r1" }]);
+    prismaMock.paint.findMany.mockResolvedValue([]);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue([
+      { sourceId: "s1", _min: { finishedAt: new Date("2026-12-01T00:00:00Z") } },
+      { sourceId: "s2", _min: { finishedAt: new Date("2026-12-01T00:00:00Z") } },
+    ]);
+    const variant = (id: string, name: string) => ({
+      id, colorHex: "#000000", product: { name, range: { id: "r1", name: "Base", brand: { name: "Warhammer" } } },
+    });
+    prismaMock.sourceRecord.findMany.mockResolvedValue([
+      { sourceId: "s2", firstSeenAt: new Date("2026-12-18T00:00:00Z"), variant: variant("v9", "New Red") },
+      { sourceId: "s1", firstSeenAt: new Date("2026-12-15T00:00:00Z"), variant: variant("v9", "New Red") },
+    ]);
+
+    const res = await getNewInFollowedRanges("user-1", now);
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({ variantId: "v9", firstSeenAt: new Date("2026-12-15T00:00:00Z") });
   });
 });
