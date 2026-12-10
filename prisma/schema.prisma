@@ -44,6 +44,7 @@ model User {
   usedInviteId   String?
   manualUploads  ManualUpload[]
   rangeFollows   RangeFollow[]
+  wishlistItems  WishlistItem[]
 }
 
 model Account {
@@ -1072,6 +1073,7 @@ model ProductVariant {
   product       CatalogueProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
   sourceRecords SourceRecord[]
   paints        Paint[]
+  wishlistItems WishlistItem[]
 
   @@index([productId])
   @@index([gtin])
@@ -1135,4 +1137,36 @@ model CatalogueSyncRun {
   @@index([sourceId, startedAt])
   @@index([status])
   @@map("catalogue_sync_runs")
+}
+
+enum WishlistPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+/// Something a user wants. Only ever created by the user (never by sync).
+model WishlistItem {
+  id                 String           @id @default(cuid())
+  userId             String
+  /// Null = "other" (free text that does not map to an inventory type).
+  kind               CatalogueKind?
+  catalogueVariantId String?
+  name               String           @db.VarChar(160)
+  brand              String?          @db.VarChar(128)
+  /// http(s) link stored as text; never fetched by the server.
+  url                String?          @db.VarChar(2048)
+  quantity           Int              @default(1)
+  priority           WishlistPriority @default(MEDIUM)
+  note               String?          @db.VarChar(1024)
+  purchasedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([catalogueVariantId])
+  @@map("wishlist_items")
 }
