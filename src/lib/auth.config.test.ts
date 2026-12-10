@@ -18,6 +18,8 @@ describe("auth middleware: authorized()", () => {
     expect(check("/showcase")).toBe(false);
     expect(check("/showcase/user-1")).toBe(false);
     expect(check("/share")).toBe(false);
+    expect(check("/share/")).toBe(false);
+    expect(check("/share/abc/def")).toBe(false);
     expect(check("/sharex/abc")).toBe(false);
     expect(check("/wishlist")).toBe(false);
     expect(check("/wishlist", true)).toBe(true);

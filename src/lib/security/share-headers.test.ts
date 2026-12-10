@@ -11,7 +11,7 @@ vi.mock("@/data/showcase.queries", () => ({ getShowcaseByToken: vi.fn() }));
 describe("share route hardening", () => {
   it("sends noindex and no-referrer headers on /share/*", async () => {
     const rules = await nextConfig.headers!();
-    const share = rules.find((r) => r.source === "/share/:path*");
+    const share = rules.find((r) => r.source === "/share/:token");
     expect(share?.headers).toEqual(expect.arrayContaining([
       { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
       { key: "Referrer-Policy", value: "no-referrer" },
