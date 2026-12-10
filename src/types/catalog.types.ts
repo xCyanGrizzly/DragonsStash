@@ -37,4 +37,6 @@ export interface CatalogBrand {
 export interface CatalogResponse {
   items: CatalogItem[];
   brands: CatalogBrand[];
+  /** Matching items before the display limit (items.length may be smaller). */
+  total?: number;
 }

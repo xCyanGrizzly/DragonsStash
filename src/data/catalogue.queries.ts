@@ -16,7 +16,7 @@ export async function resolveCatalogueVariantId(
 export async function searchCataloguePaints(
   userId: string,
   opts: { brand?: string; search?: string; limit?: number },
-): Promise<{ items: CatalogItem[]; brands: CatalogBrand[] } | null> {
+): Promise<{ items: CatalogItem[]; brands: CatalogBrand[]; total: number } | null> {
   if ((await prisma.catalogueProduct.count({ where: { kind: "PAINT" } })) === 0) return null;
 
   const where: Prisma.CatalogueProductWhereInput = { kind: "PAINT", status: { not: "UNLISTED" } };
@@ -27,11 +27,11 @@ export async function searchCataloguePaints(
       { name: { contains: s, mode: "insensitive" } },
       { brand: { name: { contains: s, mode: "insensitive" } } },
       { range: { name: { contains: s, mode: "insensitive" } } },
-      { variants: { some: { code: { contains: s, mode: "insensitive" } } } },
+      { variants: { some: { code: { contains: s, mode: "insensitive" }, status: { not: "UNLISTED" } } } },
     ];
   }
 
-  const [products, brandCounts] = await Promise.all([
+  const [products, brandCounts, total] = await Promise.all([
     prisma.catalogueProduct.findMany({
       where,
       orderBy: [{ brand: { name: "asc" } }, { name: "asc" }],
@@ -48,6 +48,7 @@ export async function searchCataloguePaints(
       where: { kind: "PAINT", status: { not: "UNLISTED" } },
       _count: { _all: true },
     }),
+    prisma.catalogueProduct.count({ where }),
   ]);
 
   const brandRows = await prisma.catalogueBrand.findMany({
@@ -89,7 +90,7 @@ export async function searchCataloguePaints(
     }];
   });
 
-  return { items, brands };
+  return { items, brands, total };
 }
 
 export interface CatalogueSourceOverview {

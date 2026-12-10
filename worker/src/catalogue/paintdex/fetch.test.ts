@@ -134,4 +134,21 @@ describe("fetchPaintdexSnapshot", () => {
     };
     await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/unexpected paint file name/);
   });
+
+  it("refuses more than MAX_ERRORS invalid records even when the error ratio is under 10%", async () => {
+    const good = Array.from({ length: 9_500 }, (_, i) => ({ ...paint, id: `army-painter-ok-${i}` }));
+    const bad = Array.from({ length: 1_001 }, (_, i) => ({ ...paint, id: `army-painter-bad-${i}`, hex: "red" }));
+    const routes = { ...base, [`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/army-painter.json`]: [...good, ...bad] };
+    // 1001 / 10501 = 9.5 % — only the absolute limit can trip.
+    await expect(fetchPaintdexSnapshot(fakeFetch(routes))).rejects.toThrow(/Paintdex: 1001 of 10501 records invalid; refusing/);
+  });
+
+  it("accepts exactly MAX_ERRORS invalid records when the ratio is under 10%", async () => {
+    const good = Array.from({ length: 9_500 }, (_, i) => ({ ...paint, id: `army-painter-ok-${i}` }));
+    const bad = Array.from({ length: 1_000 }, (_, i) => ({ ...paint, id: `army-painter-bad-${i}`, hex: "red" }));
+    const routes = { ...base, [`https://raw.githubusercontent.com/s10-steve/paintdex/${SHA}/data/paints/army-painter.json`]: [...good, ...bad] };
+    const snap = await fetchPaintdexSnapshot(fakeFetch(routes));
+    expect(snap.paints).toHaveLength(9_500);
+    expect(snap.errors).toHaveLength(1_000);
+  });
 });

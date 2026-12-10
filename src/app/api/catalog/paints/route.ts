@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import type { CatalogBrand, CatalogItem, CatalogResponse } from "@/types/catalog.types";
 import { searchCataloguePaints } from "@/data/catalogue.queries";
 import { normaliseBrand } from "@/lib/catalogue/match";
+import { CATALOG_DISPLAY_LIMIT } from "@/lib/catalogue/count-label";
 // Bundled legacy list (Arcturus snapshot). Still used for brands Paintdex does not cover.
 import paintsData from "@/data/catalog/paints.json";
 
@@ -44,11 +45,13 @@ export async function GET(req: NextRequest) {
   const brand = req.nextUrl.searchParams.get("brand")?.slice(0, 128) || undefined;
   const search = req.nextUrl.searchParams.get("search")?.slice(0, 100) || undefined;
 
-  const db = await searchCataloguePaints(session.user.id, { brand, search });
+  const db = await searchCataloguePaints(session.user.id, { brand, search, limit: CATALOG_DISPLAY_LIMIT });
   if (!db) {
+    const matches = filterLegacy(legacyPaints, brand, search);
     const response: CatalogResponse = {
-      items: filterLegacy(legacyPaints, brand, search),
+      items: matches.slice(0, CATALOG_DISPLAY_LIMIT),
       brands: brandSummary(legacyPaints).sort((a, b) => a.name.localeCompare(b.name)),
+      total: matches.length,
     };
     return NextResponse.json(response);
   }
@@ -59,8 +62,9 @@ export async function GET(req: NextRequest) {
   const legacyItems = filterLegacy(uncovered, brand, search);
 
   const response: CatalogResponse = {
-    items: [...db.items, ...legacyItems],
+    items: [...db.items, ...legacyItems].slice(0, CATALOG_DISPLAY_LIMIT),
     brands: [...db.brands, ...brandSummary(uncovered)].sort((a, b) => a.name.localeCompare(b.name)),
+    total: db.total + legacyItems.length,
   };
   return NextResponse.json(response);
 }

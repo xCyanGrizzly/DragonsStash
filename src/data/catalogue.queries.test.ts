@@ -74,6 +74,32 @@ describe("searchCataloguePaints", () => {
       select: { id: true, code: true, colorHex: true, volumeMl: true },
     });
   });
+
+  it("never matches a product through an UNLISTED variant's code", async () => {
+    prismaMock.catalogueProduct.count.mockResolvedValue(1);
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([]);
+    prismaMock.catalogueProduct.groupBy.mockResolvedValue([]);
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
+
+    await searchCataloguePaints("user-1", { search: "72.001" });
+    const where = prismaMock.catalogueProduct.findMany.mock.calls[0][0].where;
+    expect(where.OR).toContainEqual({
+      variants: { some: { code: { contains: "72.001", mode: "insensitive" }, status: { not: "UNLISTED" } } },
+    });
+  });
+
+  it("returns the total number of matches, not just the page size", async () => {
+    prismaMock.catalogueProduct.count.mockResolvedValueOnce(5403).mockResolvedValueOnce(812);
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([]);
+    prismaMock.catalogueProduct.groupBy.mockResolvedValue([]);
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
+
+    const res = await searchCataloguePaints("user-1", { search: "red" });
+    expect(res!.total).toBe(812);
+    expect(prismaMock.catalogueProduct.count.mock.calls[1][0].where).toEqual(
+      prismaMock.catalogueProduct.findMany.mock.calls[0][0].where,
+    );
+  });
 });
 
 describe("getPaintLinkSuggestions", () => {

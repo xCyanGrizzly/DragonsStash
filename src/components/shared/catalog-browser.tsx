@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Loader2 } from "lucide-react";
 import { PAINTDEX_ATTRIBUTION } from "@/lib/catalogue/attribution";
+import { catalogCountLabel, CATALOG_DISPLAY_LIMIT } from "@/lib/catalogue/count-label";
 
 interface CatalogBrowserProps {
   type: CatalogItemType;
@@ -41,6 +42,7 @@ export function CatalogBrowser({
   onOpenChange,
 }: CatalogBrowserProps) {
   const [items, setItems] = useState<CatalogItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [brands, setBrands] = useState<CatalogBrand[]>([]);
   const [activeBrand, setActiveBrand] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -61,10 +63,12 @@ export function CatalogBrowser({
 
         const data = await resp.json();
         setItems(data.items ?? []);
+        setTotal(typeof data.total === "number" ? data.total : (data.items?.length ?? 0));
         if (data.brands) setBrands(data.brands);
       } catch (err) {
         console.error("Catalog fetch error:", err);
         setItems([]);
+        setTotal(0);
       } finally {
         setLoading(false);
       }
@@ -166,8 +170,8 @@ export function CatalogBrowser({
         )}
 
         {!loading && items.length > 0 && (
-          <CommandGroup heading={`${items.length} product${items.length !== 1 ? "s" : ""}`}>
-            {items.slice(0, 200).map((item) => {
+          <CommandGroup heading={catalogCountLabel(Math.min(items.length, CATALOG_DISPLAY_LIMIT), total)}>
+            {items.slice(0, CATALOG_DISPLAY_LIMIT).map((item) => {
               const sub = getSubLabel(item);
               return (
                 <CommandItem
