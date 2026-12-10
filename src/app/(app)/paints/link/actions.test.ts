@@ -15,7 +15,7 @@ describe("linkPaintToVariant", () => {
     prismaMock.paint.findFirst.mockResolvedValue(null);
     expect(await linkPaintToVariant("paint-x", "v1")).toEqual({ success: false, error: "Not found" });
     expect(prismaMock.paint.findFirst).toHaveBeenCalledWith({ where: { id: "paint-x", userId: "user-1" }, select: { id: true } });
-    expect(prismaMock.paint.update).not.toHaveBeenCalled();
+    expect(prismaMock.paint.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses an unknown variant", async () => {

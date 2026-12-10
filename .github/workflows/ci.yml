@@ -37,12 +37,27 @@ jobs:
         with:
           node-version: 20
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            worker/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
       - name: Unit tests
         run: npm test
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Generate worker Prisma client
+        working-directory: worker
+        run: npx prisma generate --schema ../prisma/schema.prisma
+
+      - name: Worker unit tests
+        working-directory: worker
+        run: WORKER_TEMP_DIR="$(mktemp -d)" npm test
 
       - name: Run database migrations
         run: npx prisma migrate deploy
