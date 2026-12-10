@@ -149,12 +149,15 @@ model Filament {
   userId     String
   vendorId   String?
   locationId String?
+  /// Optional link to a catalogue spool (FILAMENT product). Set only when the user picks one; never by sync.
+  catalogueVariantId String?
 
-  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor    Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  location  Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  tags      TagOnFilament[]
-  usageLogs UsageLog[]
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor           Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  location         Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+  tags             TagOnFilament[]
+  usageLogs        UsageLog[]
 
   @@index([userId])
   @@index([vendorId])
@@ -162,6 +165,7 @@ model Filament {
   @@index([material])
   @@index([archived])
   @@index([brand])
+  @@index([catalogueVariantId])
 }
 
 model Resin {
@@ -1079,6 +1083,7 @@ model ProductVariant {
   product       CatalogueProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
   sourceRecords SourceRecord[]
   paints        Paint[]
+  filaments     Filament[]
   wishlistItems WishlistItem[]
 
   @@index([productId])

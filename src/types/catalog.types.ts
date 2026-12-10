@@ -13,6 +13,10 @@ export interface CatalogItem {
   finish?: string;
   volume?: number;
   weight?: number;
+  /** Filament diameter in mm (filament catalogue only). */
+  diameter?: number;
+  /** Weight of the empty spool in g (filament catalogue only). */
+  emptySpoolWeight?: number;
   price?: number;
   currency?: string;
   imageUrl?: string;

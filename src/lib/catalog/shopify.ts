@@ -143,78 +143,6 @@ export function parseResinVolumeMl(text: string): number | undefined {
 
 // ────────────────────── Normalisers ──────────────────────
 
-const KNOWN_MATERIALS = ["PLA", "PETG", "ABS", "TPU", "ASA", "SILK", "WOOD", "CARBON", "NYLON", "PC", "PVA", "HIPS"];
-
-function normaliseFilament(
-  product: ShopifyProduct,
-  storeUrl: string,
-): CatalogItem[] {
-  const brand = product.vendor || "Unknown";
-  const image = product.images[0]?.src;
-
-  // Guess material from product title / tags
-  const titleUpper = product.title.toUpperCase();
-  const material = KNOWN_MATERIALS.find((m) => titleUpper.includes(m));
-
-  return product.variants.map((v) => {
-    // Use Shopify option fields when available (more reliable than splitting title)
-    // Common patterns: option1=material option2=color, or option1=color option2=size
-    let colorName: string | undefined;
-    let weightStr = "";
-
-    if (v.option2 && v.option1) {
-      // If option1 looks like a material, option2 is the color
-      const opt1Upper = v.option1.toUpperCase();
-      const opt1IsMaterial = KNOWN_MATERIALS.some((m) => opt1Upper.includes(m));
-      if (opt1IsMaterial) {
-        colorName = v.option2;
-      } else {
-        colorName = v.option1;
-        weightStr = v.option2;
-      }
-    } else if (v.option1) {
-      colorName = v.option1;
-    }
-
-    // Fallback: split variant title on "/"
-    if (!colorName || colorName === "Default Title") {
-      const parts = v.title.split("/").map((s) => s.trim());
-      colorName = parts.length > 1 ? parts[1] : parts[0];
-      if (!weightStr && parts.length > 2) weightStr = parts[2];
-    }
-
-    // Try to parse weight in grams
-    let weight: number | undefined;
-    const allText = `${v.title} ${v.option2 || ""} ${v.option3 || ""}`;
-    const kgMatch = allText.match(/([\d.]+)\s*kg/i);
-    const gMatch = allText.match(/([\d.]+)\s*g(?!f)/i); // avoid matching "gf" in PETG-GF
-    if (kgMatch) weight = parseFloat(kgMatch[1]) * 1000;
-    else if (gMatch) weight = parseFloat(gMatch[1]);
-
-    const displayName = `${product.title} — ${colorName}`;
-    const price = parseFloat(v.price) || undefined;
-    const hex = guessHex(colorName);
-
-    const id = `filament-${brand}-${v.id}`.replace(/[^a-zA-Z0-9-]/g, "_").toLowerCase();
-
-    return {
-      id,
-      name: displayName,
-      brand,
-      type: "filament" as const,
-      color: colorName,
-      colorHex: hex,
-      material: material ?? undefined,
-      weight,
-      price,
-      currency: "USD",
-      imageUrl: image,
-      productCode: v.sku || undefined,
-      sourceUrl: `${storeUrl}/products/${product.handle}`,
-    } satisfies CatalogItem;
-  });
-}
-
 function normaliseResin(
   product: ShopifyProduct,
   storeUrl: string,
@@ -317,34 +245,6 @@ function normaliseResin(
 }
 
 // ────────────────────── Public API ──────────────────────
-
-export async function fetchFilaments(): Promise<CatalogItem[]> {
-  return cachedFetch("catalog:filaments", async () => {
-    const [elegoo, siraya] = await Promise.all([
-      fetchShopifyProducts("https://us.elegoo.com", "filaments").catch(() => []),
-      fetchShopifyProducts("https://siraya.tech").catch(() => []),
-    ]);
-
-    const items: CatalogItem[] = [];
-
-    for (const p of elegoo) {
-      items.push(...normaliseFilament(p, "https://us.elegoo.com"));
-    }
-
-    // Siraya Tech sells both resins and filaments — filter by tags/type
-    for (const p of siraya) {
-      const isFilament =
-        p.product_type?.toLowerCase().includes("filament") ||
-        p.tags.some((t) => t.toLowerCase().includes("filament")) ||
-        p.title.toLowerCase().includes("filament");
-      if (isFilament) {
-        items.push(...normaliseFilament(p, "https://siraya.tech"));
-      }
-    }
-
-    return items;
-  });
-}
 
 export async function fetchResins(): Promise<CatalogItem[]> {
   return cachedFetch("catalog:resins", async () => {

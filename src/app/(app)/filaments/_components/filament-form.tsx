@@ -48,6 +48,7 @@ interface FilamentFormProps {
     notes: string | null;
     vendorId: string | null;
     locationId: string | null;
+    catalogueVariantId?: string | null;
   };
   prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
@@ -79,6 +80,7 @@ export function FilamentForm({ filament, prefill, vendors, locations, onSuccess 
       notes: filament?.notes ?? "",
       vendorId: filament?.vendorId ?? "",
       locationId: filament?.locationId ?? "",
+      catalogueVariantId: filament?.catalogueVariantId ?? prefill?.catalogueVariantId ?? "",
     },
   });
 
@@ -86,6 +88,7 @@ export function FilamentForm({ filament, prefill, vendors, locations, onSuccess 
   const watchColorHex = form.watch("colorHex");
 
   function handleCatalogSelect(item: CatalogItem) {
+    form.setValue("catalogueVariantId", item.variantId ?? "");
     form.setValue("name", item.name);
     form.setValue("brand", item.brand);
     if (item.color) form.setValue("color", item.color);
@@ -97,6 +100,8 @@ export function FilamentForm({ filament, prefill, vendors, locations, onSuccess 
       if (match) form.setValue("material", match);
     }
     if (item.weight) form.setValue("spoolWeight", item.weight);
+    if (item.diameter) form.setValue("diameter", item.diameter);
+    if (item.emptySpoolWeight != null) form.setValue("emptySpoolWeight", item.emptySpoolWeight);
   }
 
   function onSubmit(values: FilamentInput) {
@@ -351,6 +356,15 @@ export function FilamentForm({ filament, prefill, vendors, locations, onSuccess 
             )}
           />
         </div>
+
+        {form.watch("catalogueVariantId") ? (
+          <p className="text-xs text-muted-foreground">
+            Linked to the filament catalogue.{" "}
+            <button type="button" className="underline" onClick={() => form.setValue("catalogueVariantId", "")}>
+              Unlink
+            </button>
+          </p>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button type="submit" disabled={isPending}>

@@ -2,14 +2,53 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import type { CatalogBrand, CatalogItem } from "@/types/catalog.types";
 import { paintTypeToFinish } from "@/lib/catalogue/paint-type";
+import { toAppMaterial } from "@/lib/catalogue/ofd-material";
 import { suggestPaintMatches, type PaintMatchSuggestion } from "@/lib/catalogue/match";
 
 export async function resolveCatalogueVariantId(
   input: string | undefined,
+  kind: "PAINT" | "FILAMENT" = "PAINT",
 ): Promise<{ ok: true; id: string | null } | { ok: false }> {
   if (!input) return { ok: true, id: null };
-  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind: "PAINT" } }, select: { id: true } });
+  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind } }, select: { id: true } });
   return v ? { ok: true, id: v.id } : { ok: false };
+}
+
+/** Per-brand item counts for one catalogue kind, used for the browser's brand filter chips. */
+async function catalogueBrandSummary(kind: "PAINT" | "FILAMENT", type: "paint" | "filament"): Promise<CatalogBrand[]> {
+  const brandCounts = await prisma.catalogueProduct.groupBy({
+    by: ["brandId"],
+    where: { kind, status: { not: "UNLISTED" } },
+    _count: { _all: true },
+  });
+
+  const brandRows = await prisma.catalogueBrand.findMany({
+    where: { id: { in: brandCounts.map((b) => b.brandId) } },
+    select: { id: true, name: true },
+  });
+  const brandName = new Map(brandRows.map((b) => [b.id, b.name]));
+  return brandCounts
+    .map((b) => ({ id: b.brandId, name: brandName.get(b.brandId) ?? "?", type, itemCount: b._count._all }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+interface VariantOwnerDelegate {
+  groupBy(args: {
+    by: ["catalogueVariantId"];
+    where: { userId: string; archived: boolean; catalogueVariantId: { in: string[] } };
+    _count: { _all: true };
+  }): Promise<{ catalogueVariantId: string | null; _count: { _all: number } }[]>;
+}
+
+/** How many non-archived inventory rows the viewer has linked to each catalogue variant. */
+async function ownedCounts(model: VariantOwnerDelegate, userId: string, variantIds: string[]): Promise<Map<string, number>> {
+  if (!variantIds.length) return new Map();
+  const owned = await model.groupBy({
+    by: ["catalogueVariantId"],
+    where: { userId, archived: false, catalogueVariantId: { in: variantIds } },
+    _count: { _all: true },
+  });
+  return new Map(owned.map((o) => [o.catalogueVariantId as string, o._count._all]));
 }
 
 /** Returns null while the catalogue holds no paints (callers fall back to the bundled list). */
@@ -31,7 +70,7 @@ export async function searchCataloguePaints(
     ];
   }
 
-  const [products, brandCounts, total] = await Promise.all([
+  const [products, brands, total] = await Promise.all([
     prisma.catalogueProduct.findMany({
       where,
       orderBy: [{ brand: { name: "asc" } }, { name: "asc" }],
@@ -43,32 +82,12 @@ export async function searchCataloguePaints(
         variants: { where: { status: { not: "UNLISTED" } }, orderBy: { id: "asc" }, take: 1, select: { id: true, code: true, colorHex: true, volumeMl: true } },
       },
     }),
-    prisma.catalogueProduct.groupBy({
-      by: ["brandId"],
-      where: { kind: "PAINT", status: { not: "UNLISTED" } },
-      _count: { _all: true },
-    }),
+    catalogueBrandSummary("PAINT", "paint"),
     prisma.catalogueProduct.count({ where }),
   ]);
 
-  const brandRows = await prisma.catalogueBrand.findMany({
-    where: { id: { in: brandCounts.map((b) => b.brandId) } },
-    select: { id: true, name: true },
-  });
-  const brandName = new Map(brandRows.map((b) => [b.id, b.name]));
-  const brands: CatalogBrand[] = brandCounts
-    .map((b) => ({ id: b.brandId, name: brandName.get(b.brandId) ?? "?", type: "paint" as const, itemCount: b._count._all }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
   const variantIds = products.map((p) => p.variants[0]?.id).filter((id): id is string => !!id);
-  const owned = variantIds.length
-    ? await prisma.paint.groupBy({
-        by: ["catalogueVariantId"],
-        where: { userId, archived: false, catalogueVariantId: { in: variantIds } },
-        _count: { _all: true },
-      })
-    : [];
-  const ownedBy = new Map(owned.map((o) => [o.catalogueVariantId, o._count._all]));
+  const ownedBy = await ownedCounts(prisma.paint, userId, variantIds);
 
   const items: CatalogItem[] = products.flatMap((p) => {
     const v = p.variants[0];
@@ -84,6 +103,80 @@ export async function searchCataloguePaints(
       line: p.range?.name,
       finish: paintTypeToFinish(p.paintType, p.metallic),
       volume: v.volumeMl ?? undefined,
+      productCode: v.code ?? undefined,
+      status: p.status,
+      owned: ownedBy.get(v.id) ?? 0,
+    }];
+  });
+
+  return { items, brands, total };
+}
+
+/**
+ * Filament catalogue (Open Filament Database import). One product per spool size, so the
+ * item name carries the variant label. Empty until the first OFD sync; there is no fallback list.
+ */
+export async function searchCatalogueFilaments(
+  userId: string,
+  opts: { brand?: string; search?: string; limit?: number },
+): Promise<{ items: CatalogItem[]; brands: CatalogBrand[]; total: number }> {
+  const where: Prisma.CatalogueProductWhereInput = { kind: "FILAMENT", status: { not: "UNLISTED" } };
+  if (opts.brand) where.brand = { name: { equals: opts.brand, mode: "insensitive" } };
+  const words = (opts.search ?? "").trim().split(/\s+/).filter((w) => w.length >= 2).slice(0, 5);
+  if (words.length) {
+    where.AND = words.map((w): Prisma.CatalogueProductWhereInput => ({
+      OR: [
+        { name: { contains: w, mode: "insensitive" } },
+        { material: { contains: w, mode: "insensitive" } },
+        { brand: { name: { contains: w, mode: "insensitive" } } },
+        { range: { name: { contains: w, mode: "insensitive" } } },
+        { variants: { some: { status: { not: "UNLISTED" }, OR: [{ code: { contains: w, mode: "insensitive" } }, { gtin: w }] } } },
+      ],
+    }));
+  }
+
+  const [products, brands, total] = await Promise.all([
+    prisma.catalogueProduct.findMany({
+      where,
+      orderBy: [{ brand: { name: "asc" } }, { range: { name: "asc" } }, { name: "asc" }],
+      take: opts.limit ?? 200,
+      select: {
+        id: true, name: true, status: true, material: true,
+        brand: { select: { name: true } },
+        range: { select: { name: true } },
+        variants: {
+          where: { status: { not: "UNLISTED" } },
+          orderBy: { id: "asc" },
+          take: 1,
+          select: { id: true, label: true, code: true, colorHex: true, netWeightG: true, diameterMm: true, emptySpoolWeightG: true },
+        },
+      },
+    }),
+    catalogueBrandSummary("FILAMENT", "filament"),
+    prisma.catalogueProduct.count({ where }),
+  ]);
+
+  const variantIds = products.map((p) => p.variants[0]?.id).filter((id): id is string => !!id);
+  const ownedBy = await ownedCounts(prisma.filament, userId, variantIds);
+
+  // Inventory widths: Filament.name VARCHAR(128), brand VARCHAR(64), color VARCHAR(64).
+  const items: CatalogItem[] = products.flatMap((p) => {
+    const v = p.variants[0];
+    if (!v) return [];
+    const base = p.range ? `${p.range.name} ${p.name}` : p.name;
+    return [{
+      id: v.id,
+      variantId: v.id,
+      name: (v.label ? `${base} (${v.label})` : base).slice(0, 128),
+      brand: p.brand.name.slice(0, 64),
+      type: "filament" as const,
+      color: p.name.slice(0, 64),
+      colorHex: v.colorHex ?? undefined,
+      material: toAppMaterial(p.material),
+      line: p.range?.name,
+      weight: v.netWeightG ?? undefined,
+      diameter: v.diameterMm ?? undefined,
+      emptySpoolWeight: v.emptySpoolWeightG ?? undefined,
       productCode: v.code ?? undefined,
       status: p.status,
       owned: ownedBy.get(v.id) ?? 0,

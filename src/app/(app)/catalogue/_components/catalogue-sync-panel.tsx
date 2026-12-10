@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { triggerCatalogueSync } from "../actions";
+import { CATALOGUE_SYNC_SOURCES, type CatalogueSyncSourceKey } from "@/lib/catalogue/attribution";
 
 interface Run {
   status: string; dryRun: boolean; trigger: string; startedAt: string; finishedAt: string | null;
@@ -27,26 +28,30 @@ export function CatalogueSyncPanel({ sources }: { sources: Source[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  function trigger(dryRun: boolean) {
+  function trigger(sourceKey: CatalogueSyncSourceKey, label: string, dryRun: boolean) {
     startTransition(async () => {
-      const res = await triggerCatalogueSync({ dryRun });
-      if (res.success) toast.success(dryRun ? "Dry run requested" : "Sync requested — refresh in a minute");
+      const res = await triggerCatalogueSync({ sourceKey, dryRun });
+      if (res.success) toast.success(dryRun ? `${label} dry run requested` : `${label} sync requested — refresh in a minute`);
       else toast.error(res.error);
     });
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        <Button onClick={() => trigger(false)} disabled={isPending}>Sync Paintdex now</Button>
-        <Button variant="outline" onClick={() => trigger(true)} disabled={isPending}>Dry run</Button>
+      <div className="flex flex-wrap gap-2">
+        {CATALOGUE_SYNC_SOURCES.map((src) => (
+          <div key={src.key} className="flex gap-2">
+            <Button onClick={() => trigger(src.key, src.label, false)} disabled={isPending}>Sync {src.label} now</Button>
+            <Button variant="outline" onClick={() => trigger(src.key, src.label, true)} disabled={isPending}>Dry run</Button>
+          </div>
+        ))}
         <Button variant="ghost" onClick={() => router.refresh()}>
           <RefreshCw className="mr-2 h-4 w-4" /> Refresh
         </Button>
       </div>
 
       {sources.length === 0 && (
-        <p className="text-sm text-muted-foreground">No sync has run yet. The worker runs the first one within minutes of starting, or use “Sync Paintdex now”.</p>
+        <p className="text-sm text-muted-foreground">No sync has run yet. The worker runs the first one within minutes of starting, or use one of the “Sync … now” buttons.</p>
       )}
 
       {sources.map((s) => (

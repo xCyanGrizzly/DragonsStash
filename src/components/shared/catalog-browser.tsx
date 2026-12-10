@@ -13,7 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Loader2 } from "lucide-react";
-import { PAINTDEX_ATTRIBUTION } from "@/lib/catalogue/attribution";
+import { OFD_ATTRIBUTION, PAINTDEX_ATTRIBUTION } from "@/lib/catalogue/attribution";
 import { catalogCountLabel, CATALOG_DISPLAY_LIMIT } from "@/lib/catalogue/count-label";
 
 interface CatalogBrowserProps {
@@ -235,6 +235,9 @@ export function CatalogBrowser({
       </CommandList>
       {type === "paint" && (
         <p className="border-t px-3 py-2 text-[10px] leading-snug text-muted-foreground">{PAINTDEX_ATTRIBUTION}</p>
+      )}
+      {type === "filament" && (
+        <p className="border-t px-3 py-2 text-[10px] leading-snug text-muted-foreground">{OFD_ATTRIBUTION}</p>
       )}
     </CommandDialog>
   );

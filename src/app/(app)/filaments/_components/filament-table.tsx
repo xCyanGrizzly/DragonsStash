@@ -174,15 +174,16 @@ export function FilamentTable({
                 material: editFilament.material,
                 color: editFilament.color,
                 colorHex: editFilament.colorHex,
-                diameter: 1.75,
+                diameter: editFilament.diameter,
                 spoolWeight: editFilament.spoolWeight,
                 usedWeight: editFilament.usedWeight,
-                emptySpoolWeight: 0,
+                emptySpoolWeight: editFilament.emptySpoolWeight,
                 cost: editFilament.cost,
                 purchaseDate: editFilament.purchaseDate,
-                notes: null,
+                notes: editFilament.notes,
                 vendorId: editFilament.vendor?.id ?? null,
                 locationId: editFilament.location?.id ?? null,
+                catalogueVariantId: editFilament.catalogueVariantId ?? null,
               }
             : undefined
         }

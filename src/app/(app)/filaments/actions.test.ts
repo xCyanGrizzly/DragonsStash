@@ -77,4 +77,38 @@ describe("filament actions", () => {
     expect(await logFilamentUsage("f1", { amount: 0 })).toEqual({ success: false, error: "Validation failed" });
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
+
+  it("links a created filament to a FILAMENT catalogue variant and keeps the user's cost", async () => {
+    signedIn("user-1");
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
+    prismaMock.filament.create.mockResolvedValue({ id: "f1" });
+    expect(await createFilament({ ...valid, catalogueVariantId: "v1" })).toEqual({ success: true, data: { id: "f1" } });
+    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: "v1", product: { kind: "FILAMENT" } });
+    expect(prismaMock.filament.create.mock.calls[0][0].data).toMatchObject({ catalogueVariantId: "v1", cost: 19.99 });
+  });
+
+  it("refuses a forged or paint variant id without writing", async () => {
+    signedIn("user-1");
+    prismaMock.productVariant.findFirst.mockResolvedValue(null);
+    expect(await createFilament({ ...valid, catalogueVariantId: "paint-variant" })).toEqual({ success: false, error: "Catalogue item not found" });
+    expect(prismaMock.filament.create).not.toHaveBeenCalled();
+  });
+
+  it("updates through updateMany keyed on id and the session user", async () => {
+    signedIn("user-1");
+    prismaMock.filament.findFirst.mockResolvedValue({ id: "f1" });
+    prismaMock.filament.updateMany.mockResolvedValue({ count: 1 });
+    expect(await updateFilament("f1", { ...valid, catalogueVariantId: "" })).toEqual({ success: true, data: undefined });
+    const call = prismaMock.filament.updateMany.mock.calls[0][0];
+    expect(call.where).toEqual({ id: "f1", userId: "user-1" });
+    expect(call.data).toMatchObject({ catalogueVariantId: null, diameter: 1.75 });
+    expect(prismaMock.filament.update).not.toHaveBeenCalled();
+  });
+
+  it("reports Not found when the row vanished or changed owner before the write", async () => {
+    signedIn("user-1");
+    prismaMock.filament.findFirst.mockResolvedValue({ id: "f1" });
+    prismaMock.filament.updateMany.mockResolvedValue({ count: 0 });
+    expect(await updateFilament("f1", valid)).toEqual({ success: false, error: "Not found" });
+  });
 });

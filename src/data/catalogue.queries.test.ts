@@ -3,7 +3,7 @@ import { prismaMock } from "@/test/mocks";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { resolveCatalogueVariantId, searchCataloguePaints, getPaintLinkSuggestions } from "./catalogue.queries";
+import { resolveCatalogueVariantId, searchCataloguePaints, searchCatalogueFilaments, getPaintLinkSuggestions } from "./catalogue.queries";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -27,6 +27,11 @@ describe("resolveCatalogueVariantId", () => {
       id: "v1",
       product: { kind: "PAINT" },
     });
+  });
+  it("resolves filament variants only when asked for FILAMENT", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v9" });
+    expect(await resolveCatalogueVariantId("v9", "FILAMENT")).toEqual({ ok: true, id: "v9" });
+    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: "v9", product: { kind: "FILAMENT" } });
   });
 });
 
@@ -99,6 +104,59 @@ describe("searchCataloguePaints", () => {
     expect(prismaMock.catalogueProduct.count.mock.calls[1][0].where).toEqual(
       prismaMock.catalogueProduct.findMany.mock.calls[0][0].where,
     );
+  });
+});
+
+describe("searchCatalogueFilaments", () => {
+  const spool = {
+    id: "p1", name: "Galaxy Black", status: "ACTIVE", material: "PA11-CF",
+    brand: { name: "Prusament" }, range: { name: "Prusament PA11 CF" },
+    variants: [{ id: "v1", label: "1 kg · 1.75 mm", code: "PRM-1", colorHex: "#1A1A1A", netWeightG: 1000, diameterMm: 1.75, emptySpoolWeightG: 193 }],
+  };
+
+  function mockCatalogue(products: unknown[]) {
+    prismaMock.catalogueProduct.findMany.mockResolvedValue(products);
+    prismaMock.catalogueProduct.count.mockResolvedValue(products.length);
+    prismaMock.catalogueProduct.groupBy.mockResolvedValue(products.length ? [{ brandId: "b1", _count: { _all: products.length } }] : []);
+    prismaMock.catalogueBrand.findMany.mockResolvedValue(products.length ? [{ id: "b1", name: "Prusament" }] : []);
+    prismaMock.filament.groupBy.mockResolvedValue([]);
+  }
+
+  it("returns an empty result, not null, before the first OFD sync", async () => {
+    mockCatalogue([]);
+    expect(await searchCatalogueFilaments("user-1", {})).toEqual({ items: [], brands: [], total: 0 });
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[0][0].where).toMatchObject({ kind: "FILAMENT", status: { not: "UNLISTED" } });
+  });
+
+  it("maps a spool to a linkable item with size data and an owned count, and no price", async () => {
+    mockCatalogue([spool]);
+    prismaMock.filament.groupBy.mockResolvedValue([{ catalogueVariantId: "v1", _count: { _all: 2 } }]);
+    const res = await searchCatalogueFilaments("user-1", {});
+    expect(res.items).toEqual([{
+      id: "v1", variantId: "v1",
+      name: "Prusament PA11 CF Galaxy Black (1 kg · 1.75 mm)",
+      brand: "Prusament", type: "filament", color: "Galaxy Black", colorHex: "#1A1A1A",
+      material: "Nylon", line: "Prusament PA11 CF",
+      weight: 1000, diameter: 1.75, emptySpoolWeight: 193,
+      productCode: "PRM-1", status: "ACTIVE", owned: 2,
+    }]);
+    expect(res.brands).toEqual([{ id: "b1", name: "Prusament", type: "filament", itemCount: 1 }]);
+    expect(res.total).toBe(1);
+    expect(prismaMock.filament.groupBy.mock.calls[0][0].where).toEqual({
+      userId: "user-1", archived: false, catalogueVariantId: { in: ["v1"] },
+    });
+  });
+
+  it("requires every search word (2+ chars, max 5) to match a name, material, brand, range or listed code/GTIN", async () => {
+    mockCatalogue([]);
+    await searchCatalogueFilaments("user-1", { search: "prusament  galaxy x" });
+    const where = prismaMock.catalogueProduct.findMany.mock.calls[0][0].where;
+    expect(where.AND).toHaveLength(2);
+    expect(where.AND[1].OR).toContainEqual({ name: { contains: "galaxy", mode: "insensitive" } });
+    expect(where.AND[1].OR).toContainEqual({
+      variants: { some: { status: { not: "UNLISTED" }, OR: [{ code: { contains: "galaxy", mode: "insensitive" } }, { gtin: "galaxy" }] } },
+    });
+    expect(prismaMock.catalogueProduct.count.mock.calls[0][0]).toEqual({ where });
   });
 });
 
