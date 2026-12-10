@@ -56,3 +56,4 @@ Out of this round: filament import, wishlist, showcase/sharing, price tracking, 
 ## Status
 
 - 2026-12-10: P0 + paint slice implemented on `feat/catalogue-v2` (see `docs/superpowers/plans/2026-12-09-catalogue-p0-paint-slice.md`). Not merged. Next gate: owner runs `docs/catalogue/MIGRATION-RUNBOOK.md`, reviews, then decides on merge.
+- 2026-12-10: Sandbox rehearsal (throwaway Postgres, `main`'s migrations + seed + one Kickstarter, then this branch's `migrate deploy`): both migrations applied; row counts, user roles and a fingerprint of every Paint, Filament, Resin, Supply, Kickstarter and UsageLog row identical before and after; new users default to `USER`; only drift is the known unmodelled `packages.searchVector`. A real Paintdex sync then created 5,403 items; a second run changed nothing. This does not replace the runbook rehearsal on a restored production backup.
