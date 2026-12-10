@@ -114,7 +114,7 @@ export interface MyReservation {
 /** The reserver's own list. Fine to carry the owner's display name here — this is the reserver's view, not the owner's. */
 export async function getMyReservations(reserverId: string): Promise<MyReservation[]> {
   const rows = await prisma.giftReservation.findMany({
-    where: { reserverId },
+    where: { reserverId, wishlistItem: { purchasedAt: null, user: { showcase: { is: { enabled: true } } } } },
     orderBy: { createdAt: "desc" },
     take: 200,
     select: { wishlistItem: { select: { id: true, name: true, brand: true, user: { select: { id: true, name: true } } } } },

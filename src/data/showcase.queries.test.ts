@@ -86,6 +86,7 @@ describe("showcase reservations", () => {
     prismaMock.wishlistItem.findMany
       .mockResolvedValueOnce(reservedRow({ id: "g1" }))
       .mockResolvedValueOnce(reservedRow({ id: "g1" }))
+      .mockResolvedValueOnce(reservedRow({ reserverId: "user-2" }))
       .mockResolvedValueOnce(reservedRow({ reserverId: "user-2" }));
 
     const asOwner = await getShowcaseByUserId("owner-1", "owner-1");
@@ -100,6 +101,13 @@ describe("showcase reservations", () => {
     const asReserver = await getShowcaseByUserId("owner-1", "user-2");
     expect(asReserver!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: true });
     expect(prismaMock.wishlistItem.findMany.mock.calls[2][0].select.reservation).toEqual({ select: { reserverId: true } });
+
+    // A third, different logged-in viewer (neither owner nor reserver) sees the item as
+    // reserved-not-by-them, and the actual reserver's identity never reaches them.
+    const asThirdViewer = await getShowcaseByUserId("owner-1", "user-3");
+    expect(asThirdViewer!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: false });
+    expect(JSON.stringify(asThirdViewer)).not.toContain("user-2");
+    expect(prismaMock.wishlistItem.findMany.mock.calls[3][0].select.reservation).toEqual({ select: { reserverId: true } });
   });
 
   it("lists the viewer's own reservations with the owner's display name only", async () => {
@@ -109,7 +117,10 @@ describe("showcase reservations", () => {
     expect(await getMyReservations("user-2")).toEqual([
       { wishlistItemId: "w1", name: "Dragon Red", brand: "Vallejo", ownerId: "owner-1", ownerName: "A Dragon's Stash collector" },
     ]);
-    expect(prismaMock.giftReservation.findMany.mock.calls[0][0].where).toEqual({ reserverId: "user-2" });
+    expect(prismaMock.giftReservation.findMany.mock.calls[0][0].where).toEqual({
+      reserverId: "user-2",
+      wishlistItem: { purchasedAt: null, user: { showcase: { is: { enabled: true } } } },
+    });
   });
 });
 
