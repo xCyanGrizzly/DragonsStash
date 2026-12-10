@@ -43,6 +43,7 @@ model User {
   usedInvite     InviteCode?    @relation("InviteUser", fields: [usedInviteId], references: [id], onDelete: SetNull)
   usedInviteId   String?
   manualUploads  ManualUpload[]
+  rangeFollows   RangeFollow[]
 }
 
 model Account {
@@ -1025,6 +1026,7 @@ model ProductRange {
 
   brand    CatalogueBrand     @relation(fields: [brandId], references: [id], onDelete: Restrict)
   products CatalogueProduct[]
+  follows  RangeFollow[]
 
   @@unique([brandId, kind, slug])
   @@map("product_ranges")
@@ -1093,7 +1095,23 @@ model SourceRecord {
 
   @@unique([sourceId, externalId])
   @@index([variantId])
+  @@index([firstSeenAt])
   @@map("catalogue_source_records")
+}
+
+/// A user's interest in a catalogue range (drives "new in followed ranges").
+model RangeFollow {
+  id        String   @id @default(cuid())
+  userId    String
+  rangeId   String
+  createdAt DateTime @default(now())
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  range ProductRange @relation(fields: [rangeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, rangeId])
+  @@index([rangeId])
+  @@map("range_follows")
 }
 
 model CatalogueSyncRun {

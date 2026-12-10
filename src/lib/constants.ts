@@ -5,6 +5,7 @@ export const NAV_ITEMS = [
   { label: "Filaments", href: "/filaments", icon: "Cylinder", adminOnly: false },
   { label: "Resins", href: "/resins", icon: "Droplets", adminOnly: false },
   { label: "Paints", href: "/paints", icon: "Paintbrush", adminOnly: false },
+  { label: "Ranges", href: "/ranges", icon: "Layers", adminOnly: false },
   { label: "Supplies", href: "/supplies", icon: "Gem", adminOnly: false },
   { label: "STL Files", href: "/stls", icon: "FileBox", adminOnly: false },
   { label: "Kickstarters", href: "/kickstarters", icon: "Gift", adminOnly: false },
