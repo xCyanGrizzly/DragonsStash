@@ -56,11 +56,11 @@ export async function updatePaint(id: string, input: unknown): Promise<ActionRes
 
   const existing = await prisma.paint.findFirst({
     where: { id, userId: session.user.id },
-    select: { id: true, catalogueLinkDismissedAt: true },
+    select: { id: true, catalogueLinkDismissedAt: true, catalogueVariantId: true },
   });
   if (!existing) return { success: false, error: "Not found" };
 
-  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId);
+  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId, "PAINT", existing.catalogueVariantId);
   if (!variant.ok) return { success: false, error: "Catalogue item not found" };
 
   try {

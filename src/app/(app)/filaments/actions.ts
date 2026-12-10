@@ -62,7 +62,7 @@ export async function updateFilament(id: string, input: unknown): Promise<Action
   const existing = await prisma.filament.findFirst({ where: { id, userId: session.user.id } });
   if (!existing) return { success: false, error: "Not found" };
 
-  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId, "FILAMENT");
+  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId, "FILAMENT", existing.catalogueVariantId);
   if (!variant.ok) return { success: false, error: "Catalogue item not found" };
 
   try {

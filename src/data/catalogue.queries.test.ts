@@ -33,6 +33,18 @@ describe("resolveCatalogueVariantId", () => {
     expect(await resolveCatalogueVariantId("v9", "FILAMENT")).toEqual({ ok: true, id: "v9" });
     expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toEqual({ id: "v9", product: { kind: "FILAMENT" } });
   });
+  it("refuses to newly link an UNLISTED variant", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "UNLISTED" });
+    expect(await resolveCatalogueVariantId("v1")).toEqual({ ok: false });
+  });
+  it("keeps an unchanged link to a variant that has since gone UNLISTED", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "UNLISTED" });
+    expect(await resolveCatalogueVariantId("v1", "PAINT", "v1")).toEqual({ ok: true, id: "v1" });
+  });
+  it("still refuses an UNLISTED variant when switching from a different existing link", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v2", status: "UNLISTED" });
+    expect(await resolveCatalogueVariantId("v2", "PAINT", "v1")).toEqual({ ok: false });
+  });
 });
 
 describe("searchCataloguePaints", () => {

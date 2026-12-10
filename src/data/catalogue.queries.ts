@@ -5,13 +5,22 @@ import { paintTypeToFinish } from "@/lib/catalogue/paint-type";
 import { toAppMaterial } from "@/lib/catalogue/ofd-material";
 import { suggestPaintMatches, type PaintMatchSuggestion } from "@/lib/catalogue/match";
 
+/**
+ * Resolves a submitted catalogue variant id to a real, same-kind variant.
+ * A variant that has gone UNLISTED upstream may not be newly linked, but an
+ * existing link to it (unchanged by this submission) stays allowed so a
+ * record doesn't lose its link just because the catalogue removed the item.
+ */
 export async function resolveCatalogueVariantId(
   input: string | undefined,
   kind: "PAINT" | "FILAMENT" = "PAINT",
+  existingId?: string | null,
 ): Promise<{ ok: true; id: string | null } | { ok: false }> {
   if (!input) return { ok: true, id: null };
-  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind } }, select: { id: true } });
-  return v ? { ok: true, id: v.id } : { ok: false };
+  const v = await prisma.productVariant.findFirst({ where: { id: input, product: { kind } }, select: { id: true, status: true } });
+  if (!v) return { ok: false };
+  if (v.status === "UNLISTED" && input !== existingId) return { ok: false };
+  return { ok: true, id: v.id };
 }
 
 /** Per-brand item counts for one catalogue kind, used for the browser's brand filter chips. */
