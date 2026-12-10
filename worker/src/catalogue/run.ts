@@ -1,13 +1,17 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "../db/client.js";
 import { tryAcquireLock, releaseLock } from "../db/locks.js";
 import { childLogger } from "../util/logger.js";
 import { fetchPaintdexSnapshot, type PaintdexSnapshot } from "./paintdex/fetch.js";
 import { normalisePaintdexPaint } from "./normalise.js";
-import { planImport } from "./plan.js";
-import { applyPaintImport } from "./apply.js";
+import { planImport, type ImportPlan } from "./plan.js";
+import { applyPaintImport, type ApplyCounts } from "./apply.js";
+import { fetchOfdSnapshot, type OfdSnapshot } from "./ofd/fetch.js";
+import { applyRenames, normaliseOfdSpool, resolveMoves } from "./ofd/normalise.js";
+import { applyFilamentImport } from "./ofd/apply.js";
+import type { CatalogueSourceKey } from "./payload.js";
 
 const log = childLogger("catalogue");
-const LOCK_KEY = "catalogue:paintdex";
 
 export const PAINTDEX_SOURCE = {
   key: "paintdex",
@@ -18,6 +22,15 @@ export const PAINTDEX_SOURCE = {
     "Paint data from Paintdex (MIT), originally imported from Arcturus5404/miniature-paints (MIT, © 2022 Rick Fleuren / the Miniature Painter Pro team). Brand and product names are trademarks of their owners.",
 } as const;
 
+export const OFD_SOURCE = {
+  key: "ofd",
+  name: "Open Filament Database",
+  homepage: "https://openfilamentdatabase.org",
+  license: "MIT",
+  attribution:
+    "Filament data from the Open Filament Database (https://openfilamentdatabase.org), MIT licence, maintained by SimplyPrint. Missing or wrong filament? Add it at https://openfilamentdatabase.org. Brand logos are not imported. Brand and product names are trademarks of their owners.",
+} as const;
+
 export type SyncTrigger = "schedule" | "manual";
 
 export interface SyncResult {
@@ -26,52 +39,71 @@ export interface SyncResult {
   error?: string;
 }
 
-export async function runPaintdexSync(
-  opts: { trigger: SyncTrigger; dryRun: boolean },
-  deps: { fetchSnapshot?: () => Promise<PaintdexSnapshot> } = {},
-): Promise<SyncResult> {
-  const fetchSnapshot = deps.fetchSnapshot ?? (() => fetchPaintdexSnapshot());
+export interface SourceInfo {
+  key: string;
+  name: string;
+  homepage: string;
+  license: string;
+  attribution: string;
+}
 
-  if (!(await tryAcquireLock(LOCK_KEY))) {
-    log.info({ trigger: opts.trigger }, "Paintdex sync already running — skipping");
+/** Everything a source needs to do once its snapshot is downloaded and planned. */
+export interface PreparedSync {
+  ref: string;
+  skipped: number;
+  /** Counts the plan implies; recorded as-is on a dry run. */
+  counts: ApplyCounts;
+  apply: (tx: Prisma.TransactionClient, now: Date) => Promise<ApplyCounts>;
+}
+
+export interface SyncDefinition {
+  source: SourceInfo;
+  /** Name used in log lines, e.g. "Paintdex". */
+  label: string;
+  /** Interactive transaction timeout for the apply step. */
+  timeoutMs: number;
+  prepare: (sourceId: string) => Promise<PreparedSync>;
+}
+
+function countsOf<T>(plan: ImportPlan<T>): ApplyCounts {
+  return { created: plan.create.length, updated: plan.update.length, unchanged: plan.unchanged.length, unlisted: plan.missing.length };
+}
+
+/**
+ * Shared sync shell: one advisory lock per source, a CatalogueSyncRun row,
+ * dry-run support and failure bookkeeping. The source's `prepare` downloads,
+ * validates and plans; `apply` runs inside one transaction.
+ */
+export async function runSourceSync(def: SyncDefinition, opts: { trigger: SyncTrigger; dryRun: boolean }): Promise<SyncResult> {
+  const lockKey = `catalogue:${def.source.key}`;
+  if (!(await tryAcquireLock(lockKey))) {
+    log.info({ trigger: opts.trigger }, `${def.label} sync already running — skipping`);
     return { status: "SKIPPED" };
   }
 
   let runId: string | undefined;
   try {
-    const { key, ...sourceData } = PAINTDEX_SOURCE;
+    const { key, ...sourceData } = def.source;
     const source = await db.catalogueSource.upsert({ where: { key }, create: { key, ...sourceData }, update: sourceData });
     const run = await db.catalogueSyncRun.create({ data: { sourceId: source.id, trigger: opts.trigger, dryRun: opts.dryRun } });
     runId = run.id;
 
-    const snapshot = await fetchSnapshot();
-    const rangeSlugs = new Map(snapshot.ranges.map((r) => [`${r.brand}|${r.name}`, r.slug]));
-    const incoming = snapshot.paints.map((p) => normalisePaintdexPaint(p, rangeSlugs));
-    const keep = new Set(snapshot.errors.map((e) => e.id).filter((id): id is string => id !== null));
-    const existing = await db.sourceRecord.findMany({
-      where: { sourceId: source.id },
-      select: { externalId: true, contentHash: true, missingSince: true },
-    });
-    const plan = planImport(incoming, existing, { keep });
-
-    let counts = { created: plan.create.length, updated: plan.update.length, unchanged: plan.unchanged.length, unlisted: plan.missing.length };
+    const prepared = await def.prepare(source.id);
+    let counts = prepared.counts;
     if (!opts.dryRun) {
       const now = new Date();
-      counts = await db.$transaction((tx) => applyPaintImport(tx, { sourceId: source.id, plan, ranges: snapshot.ranges, now }), {
-        timeout: 300_000,
-        maxWait: 30_000,
-      });
+      counts = await db.$transaction((tx) => prepared.apply(tx, now), { timeout: def.timeoutMs, maxWait: 30_000 });
     }
 
     await db.catalogueSyncRun.update({
       where: { id: run.id },
-      data: { status: "SUCCEEDED", finishedAt: new Date(), upstreamRef: snapshot.ref, skipped: snapshot.errors.length, ...counts },
+      data: { status: "SUCCEEDED", finishedAt: new Date(), upstreamRef: prepared.ref, skipped: prepared.skipped, ...counts },
     });
-    log.info({ ...counts, skipped: snapshot.errors.length, ref: snapshot.ref, dryRun: opts.dryRun }, "Paintdex sync finished");
+    log.info({ ...counts, skipped: prepared.skipped, ref: prepared.ref, dryRun: opts.dryRun }, `${def.label} sync finished`);
     return { status: "SUCCEEDED", runId };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    log.error({ err }, "Paintdex sync failed");
+    log.error({ err }, `${def.label} sync failed`);
     if (runId) {
       try {
         await db.catalogueSyncRun.update({
@@ -85,11 +117,84 @@ export async function runPaintdexSync(
     return { status: "FAILED", runId, error: message };
   } finally {
     try {
-      await releaseLock(LOCK_KEY);
+      await releaseLock(lockKey);
     } catch (err) {
       log.error({ err }, "Could not release catalogue lock");
     }
   }
+}
+
+async function heldRecords(sourceId: string) {
+  return db.sourceRecord.findMany({
+    where: { sourceId },
+    select: { externalId: true, contentHash: true, missingSince: true },
+  });
+}
+
+export async function runPaintdexSync(
+  opts: { trigger: SyncTrigger; dryRun: boolean },
+  deps: { fetchSnapshot?: () => Promise<PaintdexSnapshot> } = {},
+): Promise<SyncResult> {
+  const fetchSnapshot = deps.fetchSnapshot ?? (() => fetchPaintdexSnapshot());
+  return runSourceSync(
+    {
+      source: PAINTDEX_SOURCE,
+      label: "Paintdex",
+      timeoutMs: 300_000,
+      prepare: async (sourceId) => {
+        const snapshot = await fetchSnapshot();
+        const rangeSlugs = new Map(snapshot.ranges.map((r) => [`${r.brand}|${r.name}`, r.slug]));
+        const incoming = snapshot.paints.map((p) => normalisePaintdexPaint(p, rangeSlugs));
+        const keep = new Set(snapshot.errors.map((e) => e.id).filter((id): id is string => id !== null));
+        const plan = planImport(incoming, await heldRecords(sourceId), { keep });
+        return {
+          ref: snapshot.ref,
+          skipped: snapshot.errors.length,
+          counts: countsOf(plan),
+          apply: (tx, now) => applyPaintImport(tx, { sourceId, plan, ranges: snapshot.ranges, now }),
+        };
+      },
+    },
+    opts,
+  );
+}
+
+export async function runOfdSync(
+  opts: { trigger: SyncTrigger; dryRun: boolean },
+  deps: { fetchSnapshot?: () => Promise<OfdSnapshot> } = {},
+): Promise<SyncResult> {
+  const fetchSnapshot = deps.fetchSnapshot ?? (() => fetchOfdSnapshot());
+  return runSourceSync(
+    {
+      source: OFD_SOURCE,
+      label: "OFD",
+      // ~25k spools → ~75k sequential writes on the first import.
+      timeoutMs: 900_000,
+      prepare: async (sourceId) => {
+        const snapshot = await fetchSnapshot();
+        const incoming = snapshot.spools.map(normaliseOfdSpool);
+        const keep = new Set(snapshot.errors.map((e) => e.id).filter((id): id is string => id !== null));
+        const held = await heldRecords(sourceId);
+        const renames = resolveMoves(incoming, held);
+        const plan = planImport(incoming, applyRenames(held, renames), { keep });
+        if (renames.length > 0) log.info({ renames: renames.length }, "OFD spools moved upstream; renaming records");
+        return {
+          ref: snapshot.ref,
+          skipped: snapshot.errors.length,
+          counts: countsOf(plan),
+          apply: (tx, now) => applyFilamentImport(tx, { sourceId, plan, renames, now }),
+        };
+      },
+    },
+    opts,
+  );
+}
+
+export function runCatalogueSync(
+  sourceKey: CatalogueSourceKey,
+  opts: { trigger: SyncTrigger; dryRun: boolean },
+): Promise<SyncResult> {
+  return sourceKey === "ofd" ? runOfdSync(opts) : runPaintdexSync(opts);
 }
 
 /**

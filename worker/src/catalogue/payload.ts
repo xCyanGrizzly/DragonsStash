@@ -1,4 +1,10 @@
-export type CatalogueSyncRequest = { sourceKey: "paintdex"; dryRun: boolean };
+export const CATALOGUE_SOURCE_KEYS = ["paintdex", "ofd"] as const;
+export type CatalogueSourceKey = (typeof CATALOGUE_SOURCE_KEYS)[number];
+export type CatalogueSyncRequest = { sourceKey: CatalogueSourceKey; dryRun: boolean };
+
+export function isCatalogueSourceKey(v: unknown): v is CatalogueSourceKey {
+  return typeof v === "string" && (CATALOGUE_SOURCE_KEYS as readonly string[]).includes(v);
+}
 
 export function parseCatalogueSyncPayload(
   payload: string,
@@ -9,9 +15,10 @@ export function parseCatalogueSyncPayload(
   } catch {
     return { ok: false, error: "payload is not JSON" };
   }
-  const r = raw as { sourceKey?: unknown; dryRun?: unknown };
-  if (r?.sourceKey !== "paintdex") {
-    return { ok: false, error: `unknown source ${typeof r?.sourceKey === "string" ? r.sourceKey.slice(0, 32) : typeof r?.sourceKey}` };
+  const r = raw as { sourceKey?: unknown; dryRun?: unknown } | null;
+  const key = r?.sourceKey;
+  if (!isCatalogueSourceKey(key)) {
+    return { ok: false, error: `unknown source ${typeof key === "string" ? key.slice(0, 32) : typeof key}` };
   }
-  return { ok: true, request: { sourceKey: "paintdex", dryRun: r.dryRun === true } };
+  return { ok: true, request: { sourceKey: key, dryRun: r?.dryRun === true } };
 }

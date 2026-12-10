@@ -1,6 +1,7 @@
 import { db } from "../db/client.js";
 import { childLogger } from "../util/logger.js";
-import { runPaintdexSync } from "./run.js";
+import { runCatalogueSync } from "./run.js";
+import { CATALOGUE_SOURCE_KEYS } from "./payload.js";
 
 const log = childLogger("catalogue-schedule");
 
@@ -17,17 +18,20 @@ export function isSyncDue(lastSuccessAt: Date | null, now: Date, intervalMs = CA
 }
 
 async function tick(): Promise<void> {
-  try {
-    const last = await db.catalogueSyncRun.findFirst({
-      where: { status: "SUCCEEDED", dryRun: false, source: { key: "paintdex" } },
-      orderBy: { startedAt: "desc" },
-      select: { startedAt: true },
-    });
-    if (isSyncDue(last?.startedAt ?? null, new Date())) {
-      await runPaintdexSync({ trigger: "schedule", dryRun: false });
+  // Sources run one after the other; each has its own lock and its own daily clock.
+  for (const key of CATALOGUE_SOURCE_KEYS) {
+    try {
+      const last = await db.catalogueSyncRun.findFirst({
+        where: { status: "SUCCEEDED", dryRun: false, source: { key } },
+        orderBy: { startedAt: "desc" },
+        select: { startedAt: true },
+      });
+      if (isSyncDue(last?.startedAt ?? null, new Date())) {
+        await runCatalogueSync(key, { trigger: "schedule", dryRun: false });
+      }
+    } catch (err) {
+      log.error({ err, source: key }, "Catalogue schedule tick failed");
     }
-  } catch (err) {
-    log.error({ err }, "Catalogue schedule tick failed");
   }
 }
 
@@ -38,7 +42,7 @@ export function startCatalogueScheduler(): void {
       if (timer) timer = setTimeout(loop, CHECK_EVERY_MS);
     });
   }, STARTUP_DELAY_MS);
-  log.info("Catalogue scheduler started (daily Paintdex sync)");
+  log.info("Catalogue scheduler started (daily Paintdex and OFD sync)");
 }
 
 export function stopCatalogueScheduler(): void {

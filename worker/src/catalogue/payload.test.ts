@@ -20,4 +20,7 @@ describe("parseCatalogueSyncPayload", () => {
   it("rejects a null payload", () => {
     expect(parseCatalogueSyncPayload("null").ok).toBe(false);
   });
+  it("accepts an ofd request", () => {
+    expect(parseCatalogueSyncPayload('{"sourceKey":"ofd","dryRun":true}')).toEqual({ ok: true, request: { sourceKey: "ofd", dryRun: true } });
+  });
 });

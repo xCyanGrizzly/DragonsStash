@@ -14,7 +14,10 @@ const { db, tryAcquireLock, releaseLock } = vi.hoisted(() => ({
 vi.mock("../db/client.js", () => ({ db, pool: {} }));
 vi.mock("../db/locks.js", () => ({ tryAcquireLock, releaseLock }));
 
-import { runPaintdexSync, markStaleCatalogueRunsFailed } from "./run.js";
+import { runPaintdexSync, runOfdSync, markStaleCatalogueRunsFailed } from "./run.js";
+import { normaliseOfdSpool } from "./ofd/normalise.js";
+import { parseOfdDump } from "./ofd/schema.js";
+import { INDEX, ofdDump, size } from "./ofd/fixture.js";
 
 const paint = { id: "army-painter-x", name: "X", brand: "Army Painter", range: "Warpaints", type: "opaque" as const, hex: "#000000", code: null, discontinued: false, metallic: false };
 const snapshot = { ref: "a".repeat(40), paints: [paint], ranges: [], errors: [] };
@@ -60,6 +63,47 @@ describe("runPaintdexSync", () => {
     releaseLock.mockRejectedValueOnce(new Error("connection already released"));
     const res = await runPaintdexSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => snapshot });
     expect(res.status).toBe("SUCCEEDED");
+  });
+});
+
+const OLD = "66666666-6666-4666-8666-666666666666";
+const NEW = "77777777-7777-4777-8777-777777777777";
+function ofdSnapshot(sizes: Record<string, unknown>[] = [size()]) {
+  const parsed = parseOfdDump(ofdDump({ sizes }));
+  return { ref: INDEX.commit, version: parsed.version, spools: parsed.spools, errors: parsed.errors };
+}
+
+describe("runOfdSync", () => {
+  it("dry run takes the OFD lock and counts new spools without writing", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    const res = await runOfdSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => ofdSnapshot() });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:ofd");
+    expect(db.catalogueSource.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { key: "ofd" } }));
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.catalogueSyncRun.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "SUCCEEDED", created: 1, upstreamRef: INDEX.commit }) }),
+    );
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:ofd");
+  });
+
+  it("treats a moved spool as the same record, not unlisted plus new", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    const snap = ofdSnapshot([size({ uuid: NEW, moved_from: [OLD] })]);
+    const heldHash = normaliseOfdSpool(ofdSnapshot([size({ uuid: OLD })]).spools[0]).contentHash;
+    db.sourceRecord.findMany.mockResolvedValue([{ externalId: OLD, contentHash: heldHash, missingSince: null }]);
+    await runOfdSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => snap });
+    expect(db.catalogueSyncRun.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ created: 0, updated: 1, unlisted: 0 }) }),
+    );
+  });
+
+  it("applies a real run in one long transaction", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    db.$transaction.mockResolvedValue({ created: 1, updated: 0, unchanged: 0, unlisted: 0 });
+    const res = await runOfdSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => ofdSnapshot() });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ timeout: 900_000 }));
   });
 });
 
