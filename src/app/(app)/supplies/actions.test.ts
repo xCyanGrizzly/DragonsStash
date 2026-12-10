@@ -15,6 +15,7 @@ describe("supply actions", () => {
   it("requires sign-in", async () => {
     signedOut();
     expect(await createSupply(valid)).toEqual({ success: false, error: "Unauthorized" });
+    expect(prismaMock.supply.create).not.toHaveBeenCalled();
   });
 
   it("stores empty colour fields as null", async () => {
@@ -30,6 +31,9 @@ describe("supply actions", () => {
     expect(await updateSupply("s-other", valid)).toEqual({ success: false, error: "Not found" });
     expect(await deleteSupply("s-other")).toEqual({ success: false, error: "Not found" });
     expect(await archiveSupply("s-other")).toEqual({ success: false, error: "Not found" });
+    expect(prismaMock.supply.findFirst.mock.calls[0][0]).toEqual({ where: { id: "s-other", userId: "user-1" } });
+    expect(prismaMock.supply.findFirst.mock.calls[1][0]).toEqual({ where: { id: "s-other", userId: "user-1" } });
+    expect(prismaMock.supply.findFirst.mock.calls[2][0]).toEqual({ where: { id: "s-other", userId: "user-1" } });
     expect(prismaMock.supply.update).not.toHaveBeenCalled();
     expect(prismaMock.supply.updateMany).not.toHaveBeenCalled();
     expect(prismaMock.supply.delete).not.toHaveBeenCalled();
@@ -39,6 +43,8 @@ describe("supply actions", () => {
     signedIn("user-1");
     prismaMock.supply.findFirst.mockResolvedValue({ id: "s1", unit: "sheets" });
     expect(await logSupplyUsage("s1", { amount: 3 })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.supply.findFirst).toHaveBeenCalledWith({ where: { id: "s1", userId: "user-1" } });
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({ itemType: "SUPPLY", supplyId: "s1", unit: "sheets", amount: 3 });
     expect(prismaMock.supply.update).toHaveBeenCalledWith({ where: { id: "s1" }, data: { usedAmount: { increment: 3 } } });
   });

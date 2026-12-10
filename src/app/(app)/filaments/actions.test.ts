@@ -47,6 +47,7 @@ describe("filament actions", () => {
     signedIn("user-1");
     prismaMock.filament.findFirst.mockResolvedValue(null);
     expect(await deleteFilament("f-other")).toEqual({ success: false, error: "Not found" });
+    expect(prismaMock.filament.findFirst).toHaveBeenCalledWith({ where: { id: "f-other", userId: "user-1" } });
     expect(prismaMock.filament.delete).not.toHaveBeenCalled();
     expect(prismaMock.filament.deleteMany).not.toHaveBeenCalled();
   });
@@ -55,6 +56,7 @@ describe("filament actions", () => {
     signedIn("user-1");
     prismaMock.filament.findFirst.mockResolvedValue({ id: "f1", archived: false });
     expect(await archiveFilament("f1")).toEqual({ success: true, data: undefined });
+    expect(prismaMock.filament.findFirst).toHaveBeenCalledWith({ where: { id: "f1", userId: "user-1" } });
     expect(prismaMock.filament.update).toHaveBeenCalledWith({ where: { id: "f1" }, data: { archived: true } });
   });
 
@@ -62,6 +64,7 @@ describe("filament actions", () => {
     signedIn("user-1");
     prismaMock.filament.findFirst.mockResolvedValue({ id: "f1" });
     expect(await logFilamentUsage("f1", { amount: 25 })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.filament.findFirst).toHaveBeenCalledWith({ where: { id: "f1", userId: "user-1" } });
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({
       itemType: "FILAMENT", filamentId: "f1", amount: 25, unit: "g", userId: "user-1",

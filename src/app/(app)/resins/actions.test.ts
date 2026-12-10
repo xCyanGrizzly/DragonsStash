@@ -15,6 +15,7 @@ describe("resin actions", () => {
   it("requires sign-in", async () => {
     signedOut();
     expect(await createResin(valid)).toEqual({ success: false, error: "Unauthorized" });
+    expect(prismaMock.resin.create).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown resin type", async () => {
@@ -44,6 +45,8 @@ describe("resin actions", () => {
     prismaMock.resin.findFirst.mockResolvedValue(null);
     expect(await deleteResin("r-other")).toEqual({ success: false, error: "Not found" });
     expect(await archiveResin("r-other")).toEqual({ success: false, error: "Not found" });
+    expect(prismaMock.resin.findFirst.mock.calls[0][0]).toEqual({ where: { id: "r-other", userId: "user-1" } });
+    expect(prismaMock.resin.findFirst.mock.calls[1][0]).toEqual({ where: { id: "r-other", userId: "user-1" } });
     expect(prismaMock.resin.delete).not.toHaveBeenCalled();
     expect(prismaMock.resin.update).not.toHaveBeenCalled();
   });
@@ -52,6 +55,8 @@ describe("resin actions", () => {
     signedIn("user-1");
     prismaMock.resin.findFirst.mockResolvedValue({ id: "r1" });
     expect(await logResinUsage("r1", { amount: 40 })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.resin.findFirst).toHaveBeenCalledWith({ where: { id: "r1", userId: "user-1" } });
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({ itemType: "RESIN", resinId: "r1", unit: "ml", amount: 40, userId: "user-1" });
     expect(prismaMock.resin.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { usedML: { increment: 40 } } });
   });
