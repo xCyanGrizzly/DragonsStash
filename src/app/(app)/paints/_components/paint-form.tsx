@@ -65,11 +65,11 @@ export function PaintForm({ paint, prefill, vendors, locations, onSuccess }: Pai
     defaultValues: {
       name: paint?.name ?? prefill?.name ?? "",
       brand: paint?.brand ?? prefill?.brand ?? "",
-      line: paint?.line ?? "",
+      line: paint?.line ?? prefill?.line ?? "",
       color: paint?.color ?? prefill?.color ?? "",
       colorHex: paint?.colorHex ?? prefill?.colorHex ?? "#000000",
       finish: (paint?.finish as PaintInput["finish"]) ?? "Matte",
-      volumeML: paint?.volumeML ?? 17,
+      volumeML: paint?.volumeML ?? prefill?.volume ?? 17,
       usedML: paint?.usedML ?? 0,
       cost: paint?.cost ?? undefined,
       purchaseDate: paint?.purchaseDate

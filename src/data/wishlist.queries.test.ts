@@ -10,7 +10,10 @@ beforeEach(() => vi.clearAllMocks());
 const row = {
   id: "w1", kind: "PAINT", catalogueVariantId: "v1", name: "Abaddon Black", brand: "Warhammer", url: null,
   quantity: 2, priority: "HIGH", note: "for the dragon", purchasedAt: null, createdAt: new Date("2026-12-10T00:00:00Z"),
-  catalogueVariant: { colorHex: "#231F20", status: "ACTIVE" },
+  catalogueVariant: {
+    colorHex: "#231F20", status: "ACTIVE", netWeightG: null, diameterMm: null, emptySpoolWeightG: null, volumeMl: 17,
+    product: { name: "Abaddon Black", material: null, range: { name: "Base" } },
+  },
 };
 
 describe("getWishlist", () => {
@@ -24,13 +27,33 @@ describe("getWishlist", () => {
       id: "w1", kind: "PAINT", catalogueVariantId: "v1", name: "Abaddon Black", brand: "Warhammer", url: null,
       quantity: 2, priority: "HIGH", note: "for the dragon", purchasedAt: null, createdAt: row.createdAt,
       colorHex: "#231F20", catalogueStatus: "ACTIVE", reserved: false,
+      catalogueProductName: "Abaddon Black", material: null, diameter: null, spoolWeight: null, emptySpoolWeight: null,
+      line: "Base", volume: 17,
     }]);
   });
 
   it("maps a free-text item without a catalogue variant", async () => {
     prismaMock.wishlistItem.findMany.mockResolvedValue([{ ...row, kind: null, catalogueVariantId: null, catalogueVariant: null }]);
     const [e] = await getWishlist("user-1");
-    expect(e).toMatchObject({ kind: null, colorHex: null, catalogueStatus: null });
+    expect(e).toMatchObject({
+      kind: null, colorHex: null, catalogueStatus: null,
+      catalogueProductName: null, material: null, diameter: null, spoolWeight: null, emptySpoolWeight: null, line: null, volume: null,
+    });
+  });
+
+  it("carries the linked filament spool's material, diameter and weights", async () => {
+    const filamentRow = {
+      ...row, kind: "FILAMENT",
+      catalogueVariant: {
+        colorHex: "#111111", status: "ACTIVE", netWeightG: 750, diameterMm: 2.85, emptySpoolWeightG: 220, volumeMl: null,
+        product: { name: "Galaxy Black", material: "PETG-CF", range: null },
+      },
+    };
+    prismaMock.wishlistItem.findMany.mockResolvedValue([filamentRow]);
+    const [e] = await getWishlist("user-1");
+    expect(e).toMatchObject({
+      catalogueProductName: "Galaxy Black", material: "PETG-CF", diameter: 2.85, spoolWeight: 750, emptySpoolWeight: 220, line: null,
+    });
   });
 
   it("marks reserved items without ever selecting who reserved them", async () => {

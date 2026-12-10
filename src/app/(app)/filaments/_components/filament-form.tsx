@@ -66,13 +66,13 @@ export function FilamentForm({ filament, prefill, vendors, locations, onSuccess 
     defaultValues: {
       name: filament?.name ?? prefill?.name ?? "",
       brand: filament?.brand ?? prefill?.brand ?? "",
-      material: (filament?.material as FilamentInput["material"]) ?? "PLA",
+      material: (filament?.material as FilamentInput["material"]) ?? (prefill?.material as FilamentInput["material"]) ?? "PLA",
       color: filament?.color ?? prefill?.color ?? "",
       colorHex: filament?.colorHex ?? prefill?.colorHex ?? "#000000",
-      diameter: filament?.diameter ?? 1.75,
-      spoolWeight: filament?.spoolWeight ?? 1000,
+      diameter: filament?.diameter ?? prefill?.diameter ?? 1.75,
+      spoolWeight: filament?.spoolWeight ?? prefill?.spoolWeight ?? 1000,
       usedWeight: filament?.usedWeight ?? 0,
-      emptySpoolWeight: filament?.emptySpoolWeight ?? 0,
+      emptySpoolWeight: filament?.emptySpoolWeight ?? prefill?.emptySpoolWeight ?? 0,
       cost: filament?.cost ?? undefined,
       purchaseDate: filament?.purchaseDate
         ? new Date(filament.purchaseDate).toISOString().split("T")[0]

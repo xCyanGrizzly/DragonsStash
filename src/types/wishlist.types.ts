@@ -17,6 +17,16 @@ export interface WishlistEntry {
   catalogueStatus: "ACTIVE" | "DISCONTINUED" | "UNLISTED" | null;
   /** True when someone reserved it as a gift. Never says who (R2-2). */
   reserved: boolean;
+  /** Catalogue product name (OFD's colour name for filament); used only to prefill FILAMENT inventory color. */
+  catalogueProductName: string | null;
+  /** Raw catalogue material string (e.g. "PETG-CF"); map through toAppMaterial before use. */
+  material: string | null;
+  diameter: number | null;
+  spoolWeight: number | null;
+  emptySpoolWeight: number | null;
+  /** Catalogue range name (paint line). */
+  line: string | null;
+  volume: number | null;
 }
 
 /** Values the "add to inventory" form starts with. Never carries cost or price (D10). */
@@ -26,4 +36,10 @@ export interface InventoryPrefill {
   color?: string;
   colorHex?: string;
   catalogueVariantId?: string;
+  material?: string;
+  diameter?: number;
+  spoolWeight?: number;
+  emptySpoolWeight?: number;
+  line?: string;
+  volume?: number;
 }
