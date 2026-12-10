@@ -33,6 +33,18 @@ export function ShowcaseSettingsCard({ settings, userId }: { settings: ShowcaseS
     });
   }
 
+  function copyLink() {
+    if (!freshLink) return;
+    if (!navigator.clipboard) {
+      toast.error("Could not copy — select the link and copy it manually");
+      return;
+    }
+    navigator.clipboard
+      .writeText(freshLink)
+      .then(() => toast.success("Copied"))
+      .catch(() => toast.error("Could not copy — select the link and copy it manually"));
+  }
+
   function revoke() {
     startTransition(async () => {
       const res = await revokeShareLink();
@@ -69,7 +81,7 @@ export function ShowcaseSettingsCard({ settings, userId }: { settings: ShowcaseS
           {freshLink && (
             <div className="flex gap-2">
               <Input readOnly value={freshLink} onFocus={(e) => e.currentTarget.select()} />
-              <Button type="button" variant="outline" onClick={() => { void navigator.clipboard.writeText(freshLink); toast.success("Copied"); }}>Copy</Button>
+              <Button type="button" variant="outline" onClick={copyLink}>Copy</Button>
             </div>
           )}
           {freshLink && <p className="text-xs text-muted-foreground">Copy it now: it is shown only once. Replacing it stops the old link working.</p>}

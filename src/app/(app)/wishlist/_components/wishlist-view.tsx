@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowser } from "@/components/shared/catalog-browser";
+import { DeleteDialog } from "@/components/shared/delete-dialog";
 import { PaintModal } from "@/app/(app)/paints/_components/paint-modal";
 import { FilamentModal } from "@/app/(app)/filaments/_components/filament-modal";
 import { ResinModal } from "@/app/(app)/resins/_components/resin-modal";
@@ -28,6 +29,7 @@ export function WishlistView({ entries, vendors, locations }: { entries: Wishlis
   const [dialog, setDialog] = useState<{ entry?: WishlistEntry } | null>(null);
   const [browser, setBrowser] = useState<"paint" | "filament" | null>(null);
   const [inventoryFor, setInventoryFor] = useState<WishlistEntry | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
   function run(fn: () => Promise<{ success: boolean; error?: string }>, ok: string) {
     startTransition(async () => {
@@ -37,6 +39,20 @@ export function WishlistView({ entries, vendors, locations }: { entries: Wishlis
         return;
       }
       toast.success(ok);
+      router.refresh();
+    });
+  }
+
+  function handleDelete() {
+    if (!deleteId) return;
+    startTransition(async () => {
+      const res = await deleteWishlistItem(deleteId);
+      if (!res.success) {
+        toast.error(res.error ?? "Something went wrong");
+        return;
+      }
+      toast.success("Removed from wishlist");
+      setDeleteId(null);
       router.refresh();
     });
   }
@@ -91,7 +107,7 @@ export function WishlistView({ entries, vendors, locations }: { entries: Wishlis
           )}
           <Button size="sm" variant="ghost" onClick={() => setDialog({ entry: e })} title="Edit"><Pencil className="h-4 w-4" /></Button>
           <Button size="sm" variant="ghost" disabled={isPending} title="Delete"
-            onClick={() => run(() => deleteWishlistItem(e.id), "Removed from wishlist")}>
+            onClick={() => setDeleteId(e.id)}>
             <Trash2 className="h-4 w-4" />
           </Button>
         </CardContent>
@@ -142,6 +158,16 @@ export function WishlistView({ entries, vendors, locations }: { entries: Wishlis
       {inventoryFor?.kind === "SUPPLY" && (
         <SupplyModal open onOpenChange={closeInventory} prefill={prefill} vendors={vendors} locations={locations} />
       )}
+
+      <DeleteDialog
+        open={!!deleteId}
+        onOpenChange={(o) => !o && setDeleteId(null)}
+        title="Remove from wishlist"
+        description="This will remove this item from your wishlist."
+        confirmLabel="Remove"
+        onConfirm={handleDelete}
+        isLoading={isPending}
+      />
     </div>
   );
 }
