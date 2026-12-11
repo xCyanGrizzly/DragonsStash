@@ -86,12 +86,36 @@ Expected output of the last two commands:
 - `0`;
 - `UsageLog_filamentId_fkey|n`, `UsageLog_paintId_fkey|n`, `UsageLog_resinId_fkey|n`, `UsageLog_supplyId_fkey|n`, `UsageLog_userId_fkey|c`.
 
+Verify that the schema is now fully up to date:
+
+```bash
+DATABASE_URL=${REHEARSAL_DB:?run step 2 first} npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script
+```
+
+Expected output: only the known `packages_search_vector_idx` and `searchVector` drift statements:
+
+```sql
+DROP INDEX "packages_search_vector_idx";
+ALTER TABLE "packages" DROP COLUMN "searchVector";
+```
+
+Nothing else.
+
 Optionally point a local `npm run dev` at `$REHEARSAL_DB` and click through
 Paints, Resins, Usage, Kickstarters and STLs.
 
 After the merge, the worker fills catalogue variant colours during each sync.
 To fill them without a sync (no network), run in the worker container or checkout:
 `DATABASE_URL=… npx tsx src/catalogue/cli.ts --fill-colours`.
+
+**Note on the worker Prisma client:** In the worker container, `worker/Dockerfile`
+runs `npx prisma generate`, so the client is current. In a local checkout, `cd worker && npx prisma generate --schema ../prisma/schema.prisma` regenerates only the root client (`node_modules/@prisma/client` at the repo root), leaving the worker's own client stale on schema changes like new `ProductVariant` columns. After running `--fill-colours` locally, verify the fill worked:
+
+```bash
+docker exec ds-rehearsal-pg psql -v ON_ERROR_STOP=1 -At -U rehearsal -d dragonsstash -c 'SELECT count(*) FROM product_variants WHERE "colorHex" IS NOT NULL AND "colourComputedFrom" IS DISTINCT FROM "colorHex"'
+```
+
+Expected output: `0`.
 
 ## 6. Clean up
 
