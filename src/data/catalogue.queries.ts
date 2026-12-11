@@ -4,6 +4,7 @@ import type { CatalogBrand, CatalogItem } from "@/types/catalog.types";
 import { paintTypeToFinish } from "@/lib/catalogue/paint-type";
 import { toAppMaterial } from "@/lib/catalogue/ofd-material";
 import { suggestPaintMatches, type PaintMatchSuggestion } from "@/lib/catalogue/match";
+import { suggestFilamentMatches, type FilamentMatchSuggestion } from "@/lib/catalogue/filament-match";
 
 /**
  * Resolves a submitted catalogue variant id to a real, same-kind variant.
@@ -273,4 +274,42 @@ export async function getPaintLinkSuggestions(userId: string): Promise<PaintMatc
       : [],
   );
   return suggestPaintMatches(paints, catalogue);
+}
+
+/** Match-review for filaments: the user's unlinked, undismissed spools against listed OFD spools. */
+export async function getFilamentLinkSuggestions(userId: string): Promise<FilamentMatchSuggestion[]> {
+  const filaments = await prisma.filament.findMany({
+    where: { userId, archived: false, catalogueVariantId: null, catalogueLinkDismissedAt: null },
+    select: { id: true, name: true, brand: true, material: true, color: true, colorHex: true, diameter: true, spoolWeight: true },
+    orderBy: [{ brand: "asc" }, { name: "asc" }],
+    take: 500,
+  });
+  if (filaments.length === 0) return [];
+
+  // ~25k rows (one OFD product = one spool); narrow select, review page only.
+  const products = await prisma.catalogueProduct.findMany({
+    where: { kind: "FILAMENT", status: { not: "UNLISTED" } },
+    select: {
+      name: true,
+      material: true,
+      brand: { select: { name: true } },
+      range: { select: { name: true } },
+      variants: {
+        where: { status: { not: "UNLISTED" } },
+        orderBy: { id: "asc" },
+        take: 1,
+        select: { id: true, label: true, colorHex: true, diameterMm: true, netWeightG: true },
+      },
+    },
+  });
+  const catalogue = products.flatMap((p) => {
+    const v = p.variants[0];
+    return v
+      ? [{
+          variantId: v.id, productName: p.name, brandName: p.brand.name, rangeName: p.range?.name ?? null, material: p.material,
+          label: v.label, colorHex: v.colorHex, diameterMm: v.diameterMm, netWeightG: v.netWeightG,
+        }]
+      : [];
+  });
+  return suggestFilamentMatches(filaments, catalogue);
 }

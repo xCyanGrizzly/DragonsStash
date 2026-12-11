@@ -150,7 +150,9 @@ model Filament {
   vendorId   String?
   locationId String?
   /// Optional link to a catalogue spool (FILAMENT product). Set only when the user picks one; never by sync.
-  catalogueVariantId String?
+  catalogueVariantId       String?
+  /// Set when the owner skipped catalogue matching for this filament.
+  catalogueLinkDismissedAt DateTime?
 
   user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   vendor           Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)

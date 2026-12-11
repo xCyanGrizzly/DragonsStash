@@ -3,7 +3,9 @@ import { prismaMock } from "@/test/mocks";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { resolveCatalogueVariantId, searchCataloguePaints, searchCatalogueFilaments, getPaintLinkSuggestions } from "./catalogue.queries";
+import {
+  resolveCatalogueVariantId, searchCataloguePaints, searchCatalogueFilaments, getPaintLinkSuggestions, getFilamentLinkSuggestions,
+} from "./catalogue.queries";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -204,5 +206,32 @@ describe("getPaintLinkSuggestions", () => {
     const productWhere = prismaMock.catalogueProduct.findMany.mock.calls[0][0].where;
     expect(productWhere).toEqual({ kind: "PAINT", status: { not: "UNLISTED" } });
     expect(productWhere.name).toBeUndefined();
+  });
+});
+
+describe("getFilamentLinkSuggestions", () => {
+  it("does not query the catalogue when the user has no candidate filaments", async () => {
+    prismaMock.filament.findMany.mockResolvedValue([]);
+    expect(await getFilamentLinkSuggestions("user-1")).toEqual([]);
+    expect(prismaMock.catalogueProduct.findMany).not.toHaveBeenCalled();
+  });
+
+  it("only reads the user's unlinked, undismissed filaments and listed FILAMENT spools", async () => {
+    prismaMock.filament.findMany.mockResolvedValue([
+      { id: "f1", name: "Galaxy Black", brand: "Prusament", material: "PLA", color: "Galaxy Black", colorHex: "#1C1C1C", diameter: 1.75, spoolWeight: 1000 },
+    ]);
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([
+      {
+        name: "Galaxy Black", material: "PLA", brand: { name: "Prusament" }, range: { name: "PLA" },
+        variants: [{ id: "v1", label: "1 kg · 1.75 mm", colorHex: "#1E1E1E", diameterMm: 1.75, netWeightG: 1000 }],
+      },
+    ]);
+    const res = await getFilamentLinkSuggestions("user-1");
+    expect(prismaMock.filament.findMany.mock.calls[0][0].where).toEqual({
+      userId: "user-1", archived: false, catalogueVariantId: null, catalogueLinkDismissedAt: null,
+    });
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[0][0].where).toEqual({ kind: "FILAMENT", status: { not: "UNLISTED" } });
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[0][0].select.variants.where).toEqual({ status: { not: "UNLISTED" } });
+    expect(res[0].candidates.map((c) => c.variantId)).toEqual(["v1"]);
   });
 });

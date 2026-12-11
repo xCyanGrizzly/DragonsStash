@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback } from "react";
+import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -114,6 +115,9 @@ export function FilamentTable({
   return (
     <div className="space-y-4">
       <PageHeader title="Filaments" description="Manage your 3D printing filament inventory">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/filaments/link">Match to catalogue</Link>
+        </Button>
         <Button
           onClick={() => {
             setEditFilament(undefined);

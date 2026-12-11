@@ -85,6 +85,7 @@ export async function updateFilament(id: string, input: unknown): Promise<Action
         vendorId: parsed.data.vendorId || null,
         locationId: parsed.data.locationId || null,
         catalogueVariantId: variant.id,
+        ...(variant.id ? { catalogueLinkDismissedAt: null } : {}),
       },
     });
     if (count === 0) return { success: false, error: "Not found" };
