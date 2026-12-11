@@ -63,6 +63,25 @@ function addTo(map: Map<string, Set<string>>, key: string, value: string) {
   else map.set(key, new Set([value]));
 }
 
+/**
+ * OFD sometimes lists the same spool size twice (two products or variants sharing a label).
+ * Merge those into one row: owned if any duplicate is, keeping the owned variant's id when
+ * there is one (so an owned duplicate never still offers "Add to wishlist"), otherwise the
+ * lowest id.
+ */
+function dedupeFilamentSizes(sizes: FilamentRangeSize[]): FilamentRangeSize[] {
+  const groups = new Map<string, FilamentRangeSize[]>();
+  for (const s of sizes) {
+    groups.set(s.label, [...(groups.get(s.label) ?? []), s]);
+  }
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0];
+    const owned = group.some((s) => s.owned);
+    const kept = group.find((s) => s.owned) ?? group.reduce((a, b) => (a.variantId < b.variantId ? a : b));
+    return { ...kept, owned };
+  });
+}
+
 export async function getFilamentRangeProgress(userId: string): Promise<RangeProgress[]> {
   const [owned, follows] = await Promise.all([
     ownedFilamentVariantIds(userId),
@@ -185,7 +204,9 @@ export async function getFilamentRangeDetail(userId: string, rangeId: string, no
 
   const colours = [...byName.values()].map(({ colour, weights, first }) => ({
     ...colour,
-    sizes: [...colour.sizes].sort((a, b) => weights.get(a.variantId)! - weights.get(b.variantId)! || a.label.localeCompare(b.label)),
+    sizes: dedupeFilamentSizes(colour.sizes).sort(
+      (a, b) => weights.get(a.variantId)! - weights.get(b.variantId)! || a.label.localeCompare(b.label),
+    ),
     isNew: first ? isNewRelease(first.firstSeenAt, baselines.get(first.sourceId) ?? null, now) : false,
   }));
 

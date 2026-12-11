@@ -124,6 +124,24 @@ describe("getFilamentRangeDetail", () => {
     ]);
   });
 
+  it("dedupes identical spool sizes within a colour, keeping the owned variant", async () => {
+    prismaMock.productRange.findFirst.mockResolvedValue(range("r1", "PLA"));
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([
+      { name: "Galaxy Black", status: "ACTIVE", variants: [size("v-dup1", "1 kg · 1.75 mm", 1000)] },
+      { name: "Galaxy Black", status: "ACTIVE", variants: [size("v-dup2", "1 kg · 1.75 mm", 1000)] },
+    ]);
+    prismaMock.filament.findMany.mockResolvedValue([{ catalogueVariantId: "v-dup2" }]);
+    prismaMock.rangeFollow.findFirst.mockResolvedValue(null);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue([{ sourceId: "ofd", _min: { finishedAt: new Date("2026-11-01T00:00:00Z") } }]);
+
+    const res = await getFilamentRangeDetail("user-1", "r1", now);
+
+    expect(res!.colours).toHaveLength(1);
+    expect(res!.colours[0].sizes).toEqual([
+      { variantId: "v-dup2", label: "1 kg · 1.75 mm", discontinued: false, owned: true },
+    ]);
+  });
+
   it("keeps a colour not discontinued when at least one of its sizes still is", async () => {
     prismaMock.productRange.findFirst.mockResolvedValue(range("r1", "PLA"));
     prismaMock.catalogueProduct.findMany.mockResolvedValue([

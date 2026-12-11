@@ -243,6 +243,33 @@ describe("searchCatalogueFilaments", () => {
     expect(res.total).toBe(2);
   });
 
+  it("dedupes identical spool sizes, keeping the owned variant and summing owned across the duplicates", async () => {
+    const dup1 = spool("p5", "Galaxy Black", { id: "v5", label: "1 kg · 1.75 mm", netWeightG: 1000 });
+    const dup2 = spool("p6", "Galaxy Black", { id: "v6", label: "1 kg · 1.75 mm", netWeightG: 1000 });
+    mockCatalogue([dup1, dup2].map(rowOf), [dup1, dup2]);
+    prismaMock.filament.groupBy.mockResolvedValue([{ catalogueVariantId: "v6", _count: { _all: 1 } }]);
+
+    const res = await searchCatalogueFilaments("user-1", {});
+
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].sizes).toEqual([
+      { variantId: "v6", label: "1 kg · 1.75 mm", weight: 1000, diameter: 1.75, emptySpoolWeight: 193, owned: 1, status: "ACTIVE" },
+    ]);
+    expect(res.items[0].owned).toBe(1);
+  });
+
+  it("keeps the lowest id when neither of two identical sizes is owned", async () => {
+    const dup1 = spool("p5", "Galaxy Black", { id: "v5", label: "1 kg · 1.75 mm", netWeightG: 1000 });
+    const dup2 = spool("p6", "Galaxy Black", { id: "v6", label: "1 kg · 1.75 mm", netWeightG: 1000 });
+    mockCatalogue([dup2, dup1].map(rowOf), [dup2, dup1]);
+
+    const res = await searchCatalogueFilaments("user-1", {});
+
+    expect(res.items[0].sizes).toEqual([
+      { variantId: "v5", label: "1 kg · 1.75 mm", weight: 1000, diameter: 1.75, emptySpoolWeight: 193, owned: 0, status: "ACTIVE" },
+    ]);
+  });
+
   it("requires every search word (2+ chars, max 5) to match a name, material, brand, range or listed code/GTIN", async () => {
     mockCatalogue([], []);
     await searchCatalogueFilaments("user-1", { search: "prusament  galaxy x" });

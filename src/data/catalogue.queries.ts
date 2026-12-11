@@ -143,6 +143,26 @@ function bySpoolSize(a: CatalogSize, b: CatalogSize): number {
 }
 
 /**
+ * OFD sometimes lists the same spool size twice (two products or variants with the same
+ * label/weight/diameter). Merge those into one: the owned variant wins when there is one
+ * (so an owned duplicate never still offers "Add to wishlist"), otherwise the lowest id;
+ * `owned` is summed across the group first.
+ */
+function dedupeSizes(sizes: CatalogSize[]): CatalogSize[] {
+  const groups = new Map<string, CatalogSize[]>();
+  for (const s of sizes) {
+    const key = JSON.stringify([s.label, s.weight, s.diameter]);
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  return [...groups.values()].map((group) => {
+    if (group.length === 1) return group[0];
+    const owned = group.reduce((n, s) => n + s.owned, 0);
+    const kept = group.find((s) => s.owned > 0) ?? group.reduce((a, b) => (a.variantId < b.variantId ? a : b));
+    return { ...kept, owned };
+  });
+}
+
+/**
  * Filament browser, colour first: one item per colour, with every listed spool size in `sizes`.
  * Pages over colours: a narrow window query picks the first `limit` colours in display order,
  * then a second query loads all of their sizes. `total` and the brand chips count colours.
@@ -220,8 +240,8 @@ export async function searchCatalogueFilaments(
   // Inventory widths: Filament.brand VARCHAR(64), color VARCHAR(64); itemForSize cuts the name to 128.
   const items = picked.flatMap((c): CatalogItem[] => {
     const members = byColour.get(colourKey(c.brandId, c.rangeId, c.name)) ?? [];
-    const sizes = members
-      .flatMap((p) => p.variants.map((v): CatalogSize => ({
+    const sizes = dedupeSizes(
+      members.flatMap((p) => p.variants.map((v): CatalogSize => ({
         variantId: v.id,
         label: v.label,
         weight: v.netWeightG ?? undefined,
@@ -230,8 +250,8 @@ export async function searchCatalogueFilaments(
         productCode: v.code ?? undefined,
         owned: ownedBy.get(v.id) ?? 0,
         status: p.status === "DISCONTINUED" || v.status === "DISCONTINUED" ? "DISCONTINUED" : "ACTIVE",
-      })))
-      .sort(bySpoolSize);
+      }))),
+    ).sort(bySpoolSize);
     const first = members[0];
     if (!first || sizes.length === 0) return [];
     return [{
