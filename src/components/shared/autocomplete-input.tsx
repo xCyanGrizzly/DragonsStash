@@ -123,7 +123,9 @@ export function AutocompleteInput({
     if (!isOpen) return;
     function handleEscapeCapture(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      if (!containerRef.current?.contains(document.activeElement)) return;
+      // A click on a non-focusable part of the dropdown leaves focus on body; treat that the
+      // same as focus inside the container instead of letting Escape fall through to the dialog.
+      if (!containerRef.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
       e.preventDefault();
       e.stopPropagation();
       if (sizeFor) backToColours();
