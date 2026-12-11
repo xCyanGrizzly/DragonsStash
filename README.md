@@ -41,7 +41,7 @@ A self-hosted inventory management system for 3D printing filament, SLA resin, a
 - **Framework**: Next.js 16 (App Router)
 - **Language**: TypeScript (strict mode)
 - **Database**: PostgreSQL with Prisma ORM
-- **Auth**: Auth.js v5 (credentials + GitHub OAuth)
+- **Auth**: Auth.js v5 (credentials, invite-only registration)
 - **UI**: Tailwind CSS, shadcn/ui, Lucide icons
 - **Tables**: TanStack Table v8 with server-side pagination
 - **Validation**: Zod v4 + React Hook Form
@@ -261,8 +261,6 @@ Environment variables (see `.env.example`):
 | `DATABASE_URL` | PostgreSQL connection string | Required |
 | `AUTH_SECRET` | NextAuth secret key | Required |
 | `AUTH_TRUST_HOST` | Trust the host header | `true` |
-| `AUTH_GITHUB_ID` | GitHub OAuth client ID | Optional |
-| `AUTH_GITHUB_SECRET` | GitHub OAuth client secret | Optional |
 | `NEXT_PUBLIC_APP_URL` | Public application URL | `http://localhost:3000` |
 | `SEED_DATABASE` | Seed the database on app container start | `false` |
 

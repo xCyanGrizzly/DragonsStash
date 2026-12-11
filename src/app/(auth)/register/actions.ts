@@ -50,7 +50,7 @@ export async function registerUser(input: unknown): Promise<ActionResult<{ id: s
         settings: {
           create: {
             lowStockThreshold: 10,
-            currency: "USD",
+            currency: "EUR",
             theme: "dark",
             units: "metric",
           },

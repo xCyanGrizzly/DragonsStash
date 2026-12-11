@@ -1,52 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { CatalogBrand, CatalogResponse } from "@/types/catalog.types";
-import { fetchFilaments } from "@/lib/catalog/shopify";
-import { deduplicateItems } from "@/lib/catalog/cache";
+import { auth } from "@/lib/auth";
+import type { CatalogResponse } from "@/types/catalog.types";
+import { searchCatalogueFilaments } from "@/data/catalogue.queries";
+import { CATALOG_DISPLAY_LIMIT } from "@/lib/catalogue/count-label";
 
+export const dynamic = "force-dynamic";
+
+/** Filament catalogue from Postgres (Open Filament Database import). Empty until the first OFD sync. */
 export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const brandFilter = searchParams.get("brand")?.toLowerCase();
-  const search = searchParams.get("search")?.toLowerCase();
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  try {
-    let items = deduplicateItems(await fetchFilaments());
+  const brand = req.nextUrl.searchParams.get("brand")?.slice(0, 128) || undefined;
+  const search = req.nextUrl.searchParams.get("search")?.slice(0, 100) || undefined;
 
-    // Build brand summary from unfiltered data
-    const brandMap = new Map<string, number>();
-    for (const p of items) {
-      brandMap.set(p.brand, (brandMap.get(p.brand) ?? 0) + 1);
-    }
-
-    if (brandFilter) {
-      items = items.filter((p) => p.brand.toLowerCase() === brandFilter);
-    }
-
-    if (search) {
-      items = items.filter(
-        (p) =>
-          p.name.toLowerCase().includes(search) ||
-          p.brand.toLowerCase().includes(search) ||
-          (p.color && p.color.toLowerCase().includes(search)) ||
-          (p.material && p.material.toLowerCase().includes(search)),
-      );
-    }
-
-    const brands: CatalogBrand[] = Array.from(brandMap.entries())
-      .map(([name, count]) => ({
-        id: name.toLowerCase().replace(/[^a-z0-9]/g, "_"),
-        name,
-        type: "filament" as const,
-        itemCount: count,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    const response: CatalogResponse = { items, brands };
-    return NextResponse.json(response);
-  } catch (error) {
-    console.error("Failed to fetch filament catalog:", error);
-    return NextResponse.json(
-      { items: [], brands: [], error: "Failed to fetch filament data" },
-      { status: 500 },
-    );
-  }
+  const db = await searchCatalogueFilaments(session.user.id, { brand, search, limit: CATALOG_DISPLAY_LIMIT });
+  const response: CatalogResponse = { items: db.items, brands: db.brands, total: db.total };
+  return NextResponse.json(response);
 }

@@ -29,6 +29,7 @@ import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
 import { AutocompleteInput } from "@/components/shared/autocomplete-input";
 import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface FilamentFormProps {
   filament?: {
@@ -47,13 +48,15 @@ interface FilamentFormProps {
     notes: string | null;
     vendorId: string | null;
     locationId: string | null;
+    catalogueVariantId?: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function FilamentForm({ filament, vendors, locations, onSuccess }: FilamentFormProps) {
+export function FilamentForm({ filament, prefill, vendors, locations, onSuccess }: FilamentFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!filament;
 
@@ -61,15 +64,15 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(filamentSchema) as any,
     defaultValues: {
-      name: filament?.name ?? "",
-      brand: filament?.brand ?? "",
-      material: (filament?.material as FilamentInput["material"]) ?? "PLA",
-      color: filament?.color ?? "",
-      colorHex: filament?.colorHex ?? "#000000",
-      diameter: filament?.diameter ?? 1.75,
-      spoolWeight: filament?.spoolWeight ?? 1000,
+      name: filament?.name ?? prefill?.name ?? "",
+      brand: filament?.brand ?? prefill?.brand ?? "",
+      material: (filament?.material as FilamentInput["material"]) ?? (prefill?.material as FilamentInput["material"]) ?? "PLA",
+      color: filament?.color ?? prefill?.color ?? "",
+      colorHex: filament?.colorHex ?? prefill?.colorHex ?? "#000000",
+      diameter: filament?.diameter ?? prefill?.diameter ?? 1.75,
+      spoolWeight: filament?.spoolWeight ?? prefill?.spoolWeight ?? 1000,
       usedWeight: filament?.usedWeight ?? 0,
-      emptySpoolWeight: filament?.emptySpoolWeight ?? 0,
+      emptySpoolWeight: filament?.emptySpoolWeight ?? prefill?.emptySpoolWeight ?? 0,
       cost: filament?.cost ?? undefined,
       purchaseDate: filament?.purchaseDate
         ? new Date(filament.purchaseDate).toISOString().split("T")[0]
@@ -77,6 +80,7 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
       notes: filament?.notes ?? "",
       vendorId: filament?.vendorId ?? "",
       locationId: filament?.locationId ?? "",
+      catalogueVariantId: filament?.catalogueVariantId ?? prefill?.catalogueVariantId ?? "",
     },
   });
 
@@ -84,6 +88,7 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
   const watchColorHex = form.watch("colorHex");
 
   function handleCatalogSelect(item: CatalogItem) {
+    form.setValue("catalogueVariantId", item.variantId ?? "");
     form.setValue("name", item.name);
     form.setValue("brand", item.brand);
     if (item.color) form.setValue("color", item.color);
@@ -95,7 +100,8 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
       if (match) form.setValue("material", match);
     }
     if (item.weight) form.setValue("spoolWeight", item.weight);
-    if (item.price != null) form.setValue("cost", item.price);
+    if (item.diameter) form.setValue("diameter", item.diameter);
+    if (item.emptySpoolWeight != null) form.setValue("emptySpoolWeight", item.emptySpoolWeight);
   }
 
   function onSubmit(values: FilamentInput) {
@@ -350,6 +356,15 @@ export function FilamentForm({ filament, vendors, locations, onSuccess }: Filame
             )}
           />
         </div>
+
+        {form.watch("catalogueVariantId") ? (
+          <p className="text-xs text-muted-foreground">
+            Linked to the filament catalogue.{" "}
+            <button type="button" className="underline" onClick={() => form.setValue("catalogueVariantId", "")}>
+              Unlink
+            </button>
+          </p>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button type="submit" disabled={isPending}>

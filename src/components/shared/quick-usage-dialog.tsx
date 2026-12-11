@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { logBatchUsage } from "@/app/(app)/usage/actions";
+import { newIdempotencyKey } from "@/lib/usage/idempotency";
 import type { PickerItem } from "@/data/usage.queries";
 import {
   Dialog,
@@ -22,7 +23,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 
 const ITEM_TYPES = ["FILAMENT", "RESIN", "PAINT", "SUPPLY"] as const;
 type ItemType = (typeof ITEM_TYPES)[number];
@@ -37,7 +37,7 @@ interface UsageRow {
 
 function createEmptyRow(): UsageRow {
   return {
-    id: crypto.randomUUID(),
+    id: newIdempotencyKey(),
     itemType: "",
     itemId: "",
     amount: "",
@@ -54,8 +54,11 @@ interface QuickUsageDialogProps {
 export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialogProps) {
   const [rows, setRows] = useState<UsageRow[]>([createEmptyRow()]);
   const [isPending, startTransition] = useTransition();
+  // One key per dialog open. Any edit to the rows makes it a different submission, so it gets a new key.
+  const keyRef = useRef<string | null>(null);
 
   function updateRow(id: string, updates: Partial<UsageRow>) {
+    keyRef.current = null;
     setRows((prev) =>
       prev.map((row) => {
         if (row.id !== id) return row;
@@ -70,6 +73,7 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
   }
 
   function removeRow(id: string) {
+    keyRef.current = null;
     setRows((prev) => {
       if (prev.length <= 1) return prev;
       return prev.filter((row) => row.id !== id);
@@ -77,10 +81,12 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
   }
 
   function addRow() {
+    keyRef.current = null;
     setRows((prev) => [...prev, createEmptyRow()]);
   }
 
   function resetAndClose() {
+    keyRef.current = null;
     setRows([createEmptyRow()]);
     onOpenChange(false);
   }
@@ -112,6 +118,8 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
 
   function handleSubmit() {
     if (!isValid()) return;
+    keyRef.current ??= newIdempotencyKey();
+    const idempotencyKey = keyRef.current;
 
     startTransition(async () => {
       const entries = rows.map((row) => ({
@@ -121,7 +129,15 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
         notes: row.notes || undefined,
       }));
 
-      const result = await logBatchUsage({ entries });
+      let result;
+      try {
+        result = await logBatchUsage({ entries, idempotencyKey });
+      } catch {
+        // keyRef is left untouched: a retry reuses it, so it is deduplicated if the first
+        // request actually landed.
+        toast.error("Could not reach the server. Try again; it will not be counted twice.");
+        return;
+      }
 
       if (!result.success) {
         toast.error(result.error || "Failed to log usage");

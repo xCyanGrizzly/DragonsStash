@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { paintSchema } from "@/schemas/paint.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
+import { isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
+import { resolveCatalogueVariantId } from "@/data/catalogue.queries";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
 
@@ -13,6 +15,9 @@ export async function createPaint(input: unknown): Promise<ActionResult<{ id: st
 
   const parsed = paintSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: "Validation failed" };
+
+  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId);
+  if (!variant.ok) return { success: false, error: "Catalogue item not found" };
 
   try {
     const paint = await prisma.paint.create({
@@ -30,6 +35,7 @@ export async function createPaint(input: unknown): Promise<ActionResult<{ id: st
         notes: parsed.data.notes || null,
         vendorId: parsed.data.vendorId || null,
         locationId: parsed.data.locationId || null,
+        catalogueVariantId: variant.id,
         userId: session.user.id,
       },
     });
@@ -49,8 +55,14 @@ export async function updatePaint(id: string, input: unknown): Promise<ActionRes
   const parsed = paintSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: "Validation failed" };
 
-  const existing = await prisma.paint.findFirst({ where: { id, userId: session.user.id } });
+  const existing = await prisma.paint.findFirst({
+    where: { id, userId: session.user.id },
+    select: { id: true, catalogueLinkDismissedAt: true, catalogueVariantId: true },
+  });
   if (!existing) return { success: false, error: "Not found" };
+
+  const variant = await resolveCatalogueVariantId(parsed.data.catalogueVariantId, "PAINT", existing.catalogueVariantId);
+  if (!variant.ok) return { success: false, error: "Catalogue item not found" };
 
   try {
     await prisma.paint.update({
@@ -69,6 +81,8 @@ export async function updatePaint(id: string, input: unknown): Promise<ActionRes
         notes: parsed.data.notes || null,
         vendorId: parsed.data.vendorId || null,
         locationId: parsed.data.locationId || null,
+        catalogueVariantId: variant.id,
+        catalogueLinkDismissedAt: variant.id ? null : existing.catalogueLinkDismissedAt,
       },
     });
 
@@ -137,6 +151,8 @@ export async function logPaintUsage(paintId: string, input: unknown): Promise<Ac
           amount: parsed.data.amount,
           unit: "ml",
           notes: parsed.data.notes || null,
+          itemName: snapshotItemName(existing.name),
+          idempotencyKey: parsed.data.idempotencyKey ?? null,
           userId: session.user.id,
         },
       }),
@@ -145,11 +161,12 @@ export async function logPaintUsage(paintId: string, input: unknown): Promise<Ac
         data: { usedML: { increment: parsed.data.amount } },
       }),
     ]);
-
-    revalidatePath("/paints");
-    revalidatePath("/dashboard");
-    return { success: true, data: undefined };
-  } catch {
-    return { success: false, error: "Failed to log usage" };
+  } catch (err) {
+    // Same dialog submitted again: already applied, and the rolled-back retry deducted nothing.
+    if (!(parsed.data.idempotencyKey && isUniqueViolation(err))) return { success: false, error: "Failed to log usage" };
   }
+
+  revalidatePath("/paints");
+  revalidatePath("/dashboard");
+  return { success: true, data: undefined };
 }

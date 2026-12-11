@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback } from "react";
+import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -114,6 +115,9 @@ export function FilamentTable({
   return (
     <div className="space-y-4">
       <PageHeader title="Filaments" description="Manage your 3D printing filament inventory">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/filaments/link">Match to catalogue</Link>
+        </Button>
         <Button
           onClick={() => {
             setEditFilament(undefined);
@@ -174,15 +178,16 @@ export function FilamentTable({
                 material: editFilament.material,
                 color: editFilament.color,
                 colorHex: editFilament.colorHex,
-                diameter: 1.75,
+                diameter: editFilament.diameter,
                 spoolWeight: editFilament.spoolWeight,
                 usedWeight: editFilament.usedWeight,
-                emptySpoolWeight: 0,
+                emptySpoolWeight: editFilament.emptySpoolWeight,
                 cost: editFilament.cost,
                 purchaseDate: editFilament.purchaseDate,
-                notes: null,
+                notes: editFilament.notes,
                 vendorId: editFilament.vendor?.id ?? null,
                 locationId: editFilament.location?.id ?? null,
+                catalogueVariantId: editFilament.catalogueVariantId ?? null,
               }
             : undefined
         }
@@ -194,7 +199,7 @@ export function FilamentTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Filament"
-        description="This will permanently delete this filament spool and all its usage logs."
+        description="This will permanently delete this filament spool. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -205,8 +210,8 @@ export function FilamentTable({
           onOpenChange={(open) => !open && setUsageFilament(null)}
           itemName={usageFilament.name}
           unit="g"
-          onSubmit={async (amount, notes) => {
-            const result = await logFilamentUsage(usageFilament.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logFilamentUsage(usageFilament.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

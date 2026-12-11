@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod/v4";
@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { newIdempotencyKey } from "@/lib/usage/idempotency";
 
 const usageSchema = z.object({
   amount: z.coerce.number().positive("Amount must be positive"),
@@ -36,7 +37,8 @@ interface UsageLogDialogProps {
   onOpenChange: (open: boolean) => void;
   itemName: string;
   unit: string;
-  onSubmit: (amount: number, notes?: string) => Promise<{ success: boolean; error?: string }>;
+  /** idempotencyKey is generated once per dialog open and reused for retries of the same entry. */
+  onSubmit: (amount: number, notes: string | undefined, idempotencyKey: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 export function UsageLogDialog({
@@ -54,9 +56,22 @@ export function UsageLogDialog({
     defaultValues: { amount: 0, notes: "" },
   });
 
+  // The tables mount this dialog per opened item, so one ref = one key per dialog open.
+  const keyRef = useRef<string | null>(null);
+
   function handleSubmit(values: UsageInput) {
+    keyRef.current ??= newIdempotencyKey();
+    const idempotencyKey = keyRef.current;
     startTransition(async () => {
-      const result = await onSubmit(values.amount, values.notes);
+      let result;
+      try {
+        result = await onSubmit(values.amount, values.notes, idempotencyKey);
+      } catch {
+        // keyRef is left untouched: a retry reuses it, so it is deduplicated if the first
+        // request actually landed.
+        toast.error("Could not reach the server. Try again; it will not be counted twice.");
+        return;
+      }
 
       if (!result.success) {
         toast.error(result.error || "Failed to log usage");
@@ -64,6 +79,7 @@ export function UsageLogDialog({
       }
 
       toast.success("Usage logged successfully");
+      keyRef.current = null;
       form.reset();
       onOpenChange(false);
     });

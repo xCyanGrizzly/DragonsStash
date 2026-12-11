@@ -192,7 +192,7 @@ export function SupplyTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Supply"
-        description="This will permanently delete this supply and all its usage logs."
+        description="This will permanently delete this supply. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -203,8 +203,8 @@ export function SupplyTable({
           onOpenChange={(open) => !open && setUsageSupply(null)}
           itemName={usageSupply.name}
           unit={usageSupply.unit}
-          onSubmit={async (amount, notes) => {
-            const result = await logSupplyUsage(usageSupply.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logSupplyUsage(usageSupply.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

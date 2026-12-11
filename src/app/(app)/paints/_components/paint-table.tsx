@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback } from "react";
+import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -113,6 +114,18 @@ export function PaintTable({
   return (
     <div className="space-y-4">
       <PageHeader title="Paints" description="Manage your miniature paint collection">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/link">Match to catalogue</Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/explore">Explore</Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/gaps">Gaps</Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/goals">Goals</Link>
+        </Button>
         <Button
           onClick={() => {
             setEditPaint(undefined);
@@ -181,6 +194,7 @@ export function PaintTable({
                 notes: editPaint.notes,
                 vendorId: editPaint.vendor?.id ?? null,
                 locationId: editPaint.location?.id ?? null,
+                catalogueVariantId: editPaint.catalogueVariantId ?? null,
               }
             : undefined
         }
@@ -192,7 +206,7 @@ export function PaintTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Paint"
-        description="This will permanently delete this paint and all its usage logs."
+        description="This will permanently delete this paint. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -203,8 +217,8 @@ export function PaintTable({
           onOpenChange={(open) => !open && setUsagePaint(null)}
           itemName={usagePaint.name}
           unit="ml"
-          onSubmit={async (amount, notes) => {
-            const result = await logPaintUsage(usagePaint.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logPaintUsage(usagePaint.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

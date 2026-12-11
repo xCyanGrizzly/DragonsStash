@@ -26,6 +26,10 @@ export interface FilamentRow {
   usedWeight: number;
   cost: number | null;
   purchaseDate: Date | null;
+  diameter: number;
+  emptySpoolWeight: number;
+  notes: string | null;
+  catalogueVariantId: string | null;
   archived: boolean;
   vendor: { id: string; name: string } | null;
   location: { id: string; name: string } | null;

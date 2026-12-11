@@ -18,6 +18,10 @@ import {
   MapPin,
   Settings,
   UserPlus,
+  Library,
+  Layers,
+  Heart,
+  Eye,
   Flame,
   PanelLeftClose,
   PanelLeft,
@@ -41,6 +45,10 @@ const icons = {
   MapPin,
   Settings,
   UserPlus,
+  Library,
+  Layers,
+  Heart,
+  Eye,
 } as const;
 
 export function Sidebar() {

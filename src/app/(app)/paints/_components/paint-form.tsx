@@ -29,6 +29,7 @@ import { ColorSwatch } from "@/components/shared/color-swatch";
 import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
 import { AutocompleteInput } from "@/components/shared/autocomplete-input";
 import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface PaintFormProps {
   paint?: {
@@ -46,13 +47,15 @@ interface PaintFormProps {
     notes: string | null;
     vendorId: string | null;
     locationId: string | null;
+    catalogueVariantId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormProps) {
+export function PaintForm({ paint, prefill, vendors, locations, onSuccess }: PaintFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!paint;
 
@@ -60,13 +63,13 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(paintSchema) as any,
     defaultValues: {
-      name: paint?.name ?? "",
-      brand: paint?.brand ?? "",
-      line: paint?.line ?? "",
-      color: paint?.color ?? "",
-      colorHex: paint?.colorHex ?? "#000000",
+      name: paint?.name ?? prefill?.name ?? "",
+      brand: paint?.brand ?? prefill?.brand ?? "",
+      line: paint?.line ?? prefill?.line ?? "",
+      color: paint?.color ?? prefill?.color ?? "",
+      colorHex: paint?.colorHex ?? prefill?.colorHex ?? "#000000",
       finish: (paint?.finish as PaintInput["finish"]) ?? "Matte",
-      volumeML: paint?.volumeML ?? 17,
+      volumeML: paint?.volumeML ?? prefill?.volume ?? 17,
       usedML: paint?.usedML ?? 0,
       cost: paint?.cost ?? undefined,
       purchaseDate: paint?.purchaseDate
@@ -75,6 +78,7 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
       notes: paint?.notes ?? "",
       vendorId: paint?.vendorId ?? "",
       locationId: paint?.locationId ?? "",
+      catalogueVariantId: paint?.catalogueVariantId ?? prefill?.catalogueVariantId ?? "",
     },
   });
 
@@ -82,6 +86,7 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
   const watchColorHex = form.watch("colorHex");
 
   function handleCatalogSelect(item: CatalogItem) {
+    form.setValue("catalogueVariantId", item.variantId ?? "");
     form.setValue("name", item.name);
     form.setValue("brand", item.brand);
     if (item.color) form.setValue("color", item.color);
@@ -94,7 +99,6 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
       if (match) form.setValue("finish", match);
     }
     if (item.volume) form.setValue("volumeML", item.volume);
-    if (item.price != null) form.setValue("cost", item.price);
   }
 
   function onSubmit(values: PaintInput) {
@@ -369,6 +373,15 @@ export function PaintForm({ paint, vendors, locations, onSuccess }: PaintFormPro
             )}
           />
         </div>
+
+        {form.watch("catalogueVariantId") ? (
+          <p className="text-xs text-muted-foreground">
+            Linked to the paint catalogue.{" "}
+            <button type="button" className="underline" onClick={() => form.setValue("catalogueVariantId", "")}>
+              Unlink
+            </button>
+          </p>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button type="submit" disabled={isPending}>

@@ -1,7 +1,6 @@
 import NextAuth from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import Credentials from "next-auth/providers/credentials";
-import GitHub from "next-auth/providers/github";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import authConfig from "@/lib/auth.config";
@@ -23,7 +22,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
           where: { id: user.id! },
           select: { role: true },
         });
-        token.role = dbUser?.role ?? user.role ?? "ADMIN";
+        token.role = dbUser?.role ?? user.role ?? "USER";
       }
       return token;
     },
@@ -33,29 +32,6 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         session.user.role = token.role as "ADMIN" | "USER";
       }
       return session;
-    },
-  },
-  events: {
-    async createUser({ user }) {
-      if (user.id) {
-        // Self-hosted: all users are admins
-        await prisma.user.update({
-          where: { id: user.id },
-          data: { role: "ADMIN" },
-        });
-
-        await prisma.userSettings.upsert({
-          where: { userId: user.id },
-          update: {},
-          create: {
-            userId: user.id,
-            lowStockThreshold: 10,
-            currency: "USD",
-            theme: "dark",
-            units: "metric",
-          },
-        });
-      }
     },
   },
   providers: [
@@ -80,13 +56,5 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         };
       },
     }),
-    ...(process.env.AUTH_GITHUB_ID
-      ? [
-          GitHub({
-            clientId: process.env.AUTH_GITHUB_ID,
-            clientSecret: process.env.AUTH_GITHUB_SECRET,
-          }),
-        ]
-      : []),
   ],
 });

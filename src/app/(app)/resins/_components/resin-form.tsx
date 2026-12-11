@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { resinSchema, type ResinInput } from "@/schemas/resin.schema";
 import { RESIN_TYPES } from "@/lib/constants";
+import { resinUnitLabel } from "@/lib/resin/resin";
 import { createResin, updateResin } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,9 +27,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { ColorSwatch } from "@/components/shared/color-swatch";
-import { CatalogBrowserButton } from "@/components/shared/catalog-browser-button";
-import { AutocompleteInput } from "@/components/shared/autocomplete-input";
-import type { CatalogItem } from "@/types/catalog.types";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface ResinFormProps {
   resin?: {
@@ -38,20 +37,29 @@ interface ResinFormProps {
     resinType: string;
     color: string;
     colorHex: string;
+    unit: "ML" | "G";
     bottleSize: number;
     usedML: number;
+    openedAt: Date | string | null;
+    expiresAt: Date | string | null;
+    batch: string | null;
     cost: number | null;
     purchaseDate: Date | null;
     notes: string | null;
     vendorId: string | null;
     locationId: string | null;
   };
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
   onSuccess: () => void;
 }
 
-export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormProps) {
+function toDayInput(value: Date | string | null | undefined): string {
+  return value ? new Date(value).toISOString().split("T")[0] : "";
+}
+
+export function ResinForm({ resin, prefill, vendors, locations, onSuccess }: ResinFormProps) {
   const [isPending, startTransition] = useTransition();
   const isEditing = !!resin;
 
@@ -59,40 +67,28 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     resolver: zodResolver(resinSchema) as any,
     defaultValues: {
-      name: resin?.name ?? "",
-      brand: resin?.brand ?? "",
+      name: resin?.name ?? prefill?.name ?? "",
+      brand: resin?.brand ?? prefill?.brand ?? "",
       resinType: (resin?.resinType as ResinInput["resinType"]) ?? "Standard",
-      color: resin?.color ?? "",
-      colorHex: resin?.colorHex ?? "#000000",
+      color: resin?.color ?? prefill?.color ?? "",
+      colorHex: resin?.colorHex ?? prefill?.colorHex ?? "#000000",
+      unit: resin?.unit ?? "ML",
       bottleSize: resin?.bottleSize ?? 500,
       usedML: resin?.usedML ?? 0,
+      openedAt: toDayInput(resin?.openedAt),
+      expiresAt: toDayInput(resin?.expiresAt),
+      batch: resin?.batch ?? "",
       cost: resin?.cost ?? undefined,
-      purchaseDate: resin?.purchaseDate
-        ? new Date(resin.purchaseDate).toISOString().split("T")[0]
-        : "",
+      purchaseDate: toDayInput(resin?.purchaseDate),
       notes: resin?.notes ?? "",
       vendorId: resin?.vendorId ?? "",
       locationId: resin?.locationId ?? "",
     },
   });
 
-  // eslint-disable-next-line react-hooks/incompatible-library -- RHF watch is safe here, used only for preview swatch
-  const watchColorHex = form.watch("colorHex");
-
-  function handleCatalogSelect(item: CatalogItem) {
-    form.setValue("name", item.name);
-    form.setValue("brand", item.brand);
-    if (item.color) form.setValue("color", item.color);
-    if (item.colorHex) form.setValue("colorHex", item.colorHex);
-    if (item.resinType) {
-      const match = RESIN_TYPES.find(
-        (t) => t.toUpperCase() === item.resinType!.toUpperCase(),
-      );
-      if (match) form.setValue("resinType", match);
-    }
-    if (item.volume) form.setValue("bottleSize", item.volume);
-    if (item.price != null) form.setValue("cost", item.price);
-  }
+  // eslint-disable-next-line react-hooks/incompatible-library -- RHF watch is safe here, used only for previews and labels
+  const [watchColorHex, watchUnit] = form.watch(["colorHex", "unit"]);
+  const unitLabel = resinUnitLabel(watchUnit);
 
   function onSubmit(values: ResinInput) {
     startTransition(async () => {
@@ -114,15 +110,6 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-        {!isEditing && (
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
-              Auto-fill from product catalog
-            </p>
-            <CatalogBrowserButton type="resin" onSelect={handleCatalogSelect} />
-          </div>
-        )}
-
         <div className="grid grid-cols-2 gap-4">
           <FormField
             control={form.control}
@@ -131,17 +118,7 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
               <FormItem className="col-span-2">
                 <FormLabel>Name</FormLabel>
                 <FormControl>
-                  {!isEditing ? (
-                    <AutocompleteInput
-                      type="resin"
-                      value={field.value}
-                      onChange={field.onChange}
-                      onSelectItem={handleCatalogSelect}
-                      placeholder="Resin name — type to search catalog"
-                    />
-                  ) : (
-                    <Input placeholder="Resin name" {...field} />
-                  )}
+                  <Input placeholder="Resin name" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -226,10 +203,32 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
 
           <FormField
             control={form.control}
+            name="unit"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Measured in</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value}>
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select unit" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    <SelectItem value="ML">Millilitres (ml)</SelectItem>
+                    <SelectItem value="G">Grams (g)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
             name="bottleSize"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Bottle Size (ml)</FormLabel>
+                <FormLabel>Bottle Size ({unitLabel})</FormLabel>
                 <FormControl>
                   <Input type="number" step="1" min="0" {...field} />
                 </FormControl>
@@ -243,9 +242,51 @@ export function ResinForm({ resin, vendors, locations, onSuccess }: ResinFormPro
             name="usedML"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Used (ml)</FormLabel>
+                <FormLabel>Used ({unitLabel})</FormLabel>
                 <FormControl>
                   <Input type="number" step="0.1" min="0" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="batch"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Batch</FormLabel>
+                <FormControl>
+                  <Input placeholder="Optional lot / batch number" maxLength={64} {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="openedAt"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Opened</FormLabel>
+                <FormControl>
+                  <Input type="date" {...field} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="expiresAt"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Expires</FormLabel>
+                <FormControl>
+                  <Input type="date" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>

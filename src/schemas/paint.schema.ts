@@ -15,6 +15,7 @@ export const paintSchema = z.object({
   purchaseDate: z.string().optional().or(z.literal("")),
   cost: z.coerce.number().min(0).optional(),
   notes: z.string().max(1024).optional(),
+  catalogueVariantId: z.string().max(64).optional().or(z.literal("")),
 });
 
 export type PaintInput = z.output<typeof paintSchema>;

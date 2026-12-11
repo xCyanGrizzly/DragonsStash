@@ -4,8 +4,25 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resinSchema } from "@/schemas/resin.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
+import { isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
+import { resinUnitLabel } from "@/lib/resin/resin";
+import type { ResinInput } from "@/schemas/resin.schema";
+
+/** "YYYY-MM-DD" → Date at 00:00 UTC; empty → null. */
+function day(value: string | undefined): Date | null {
+  return value ? new Date(value) : null;
+}
+
+function resinUnitFields(data: ResinInput) {
+  return {
+    unit: data.unit,
+    openedAt: day(data.openedAt),
+    expiresAt: day(data.expiresAt),
+    batch: data.batch?.trim() || null,
+  };
+}
 
 export async function createResin(input: unknown): Promise<ActionResult<{ id: string }>> {
   const session = await auth();
@@ -24,6 +41,7 @@ export async function createResin(input: unknown): Promise<ActionResult<{ id: st
         colorHex: parsed.data.colorHex,
         bottleSize: parsed.data.bottleSize,
         usedML: parsed.data.usedML,
+        ...resinUnitFields(parsed.data),
         purchaseDate: parsed.data.purchaseDate ? new Date(parsed.data.purchaseDate) : null,
         cost: parsed.data.cost ?? null,
         notes: parsed.data.notes || null,
@@ -62,6 +80,7 @@ export async function updateResin(id: string, input: unknown): Promise<ActionRes
         colorHex: parsed.data.colorHex,
         bottleSize: parsed.data.bottleSize,
         usedML: parsed.data.usedML,
+        ...resinUnitFields(parsed.data),
         purchaseDate: parsed.data.purchaseDate ? new Date(parsed.data.purchaseDate) : null,
         cost: parsed.data.cost ?? null,
         notes: parsed.data.notes || null,
@@ -133,8 +152,10 @@ export async function logResinUsage(resinId: string, input: unknown): Promise<Ac
           itemId: resinId,
           resinId,
           amount: parsed.data.amount,
-          unit: "ml",
+          unit: resinUnitLabel(existing.unit),
           notes: parsed.data.notes || null,
+          itemName: snapshotItemName(existing.name),
+          idempotencyKey: parsed.data.idempotencyKey ?? null,
           userId: session.user.id,
         },
       }),
@@ -143,11 +164,12 @@ export async function logResinUsage(resinId: string, input: unknown): Promise<Ac
         data: { usedML: { increment: parsed.data.amount } },
       }),
     ]);
-
-    revalidatePath("/resins");
-    revalidatePath("/dashboard");
-    return { success: true, data: undefined };
-  } catch {
-    return { success: false, error: "Failed to log usage" };
+  } catch (err) {
+    // Same dialog submitted again: already applied, and the rolled-back retry deducted nothing.
+    if (!(parsed.data.idempotencyKey && isUniqueViolation(err))) return { success: false, error: "Failed to log usage" };
   }
+
+  revalidatePath("/resins");
+  revalidatePath("/dashboard");
+  return { success: true, data: undefined };
 }

@@ -15,6 +15,7 @@ import { DataTableViewOptions } from "@/components/shared/data-table-view-option
 import { DataTableFacetedFilter } from "@/components/shared/data-table-faceted-filter";
 import { DeleteDialog } from "@/components/shared/delete-dialog";
 import { UsageLogDialog } from "@/components/shared/usage-log-dialog";
+import { resinUnitLabel } from "@/lib/resin/resin";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -173,8 +174,12 @@ export function ResinTable({
                 resinType: editResin.resinType,
                 color: editResin.color,
                 colorHex: editResin.colorHex,
+                unit: editResin.unit,
                 bottleSize: editResin.bottleSize,
                 usedML: editResin.usedML,
+                openedAt: editResin.openedAt,
+                expiresAt: editResin.expiresAt,
+                batch: editResin.batch,
                 cost: editResin.cost,
                 purchaseDate: editResin.purchaseDate,
                 notes: editResin.notes,
@@ -191,7 +196,7 @@ export function ResinTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Resin"
-        description="This will permanently delete this resin bottle and all its usage logs."
+        description="This will permanently delete this resin bottle. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -201,9 +206,9 @@ export function ResinTable({
           open={!!usageResin}
           onOpenChange={(open) => !open && setUsageResin(null)}
           itemName={usageResin.name}
-          unit="ml"
-          onSubmit={async (amount, notes) => {
-            const result = await logResinUsage(usageResin.id, { amount, notes });
+          unit={resinUnitLabel(usageResin.unit)}
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logResinUsage(usageResin.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

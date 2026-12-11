@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { safeEqual } from "@/lib/security/safe-equal";
 
 /**
  * Authenticate an API request. Checks:
@@ -16,7 +17,7 @@ export async function authenticateApiRequest(
   const apiKey = request.headers.get("X-API-Key");
   const envKey = process.env.TELEGRAM_API_KEY;
 
-  if (apiKey && envKey && apiKey === envKey) {
+  if (apiKey && envKey && safeEqual(apiKey, envKey)) {
     // API key auth — treated as admin
     return { userId: "api-key", role: "ADMIN" };
   }

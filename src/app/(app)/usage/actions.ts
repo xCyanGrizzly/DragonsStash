@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { z } from "zod/v4";
+import { batchEntryKey, isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
+import { resinUnitLabel } from "@/lib/resin/resin";
 import type { ActionResult } from "@/types/api.types";
 
 const batchEntrySchema = z.object({
@@ -14,7 +16,9 @@ const batchEntrySchema = z.object({
 });
 
 const batchUsageSchema = z.object({
-  entries: z.array(batchEntrySchema).min(1, "At least one entry is required"),
+  entries: z.array(batchEntrySchema).min(1, "At least one entry is required").max(100),
+  /** One per dialog open; each entry stores "<key>:<index>". */
+  idempotencyKey: z.uuid().optional(),
 });
 
 export async function logBatchUsage(input: unknown): Promise<ActionResult> {
@@ -26,7 +30,7 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
     return { success: false, error: "Validation failed" };
   }
 
-  const { entries } = parsed.data;
+  const { entries, idempotencyKey } = parsed.data;
   const userId = session.user.id;
 
   try {
@@ -35,7 +39,14 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
     const operations: any[] = [];
     const affectedPaths = new Set<string>();
 
-    for (const entry of entries) {
+    for (const [index, entry] of entries.entries()) {
+      const shared = {
+        itemId: entry.itemId,
+        amount: entry.amount,
+        notes: entry.notes || null,
+        idempotencyKey: batchEntryKey(idempotencyKey, index),
+        userId,
+      };
       switch (entry.itemType) {
         case "FILAMENT": {
           const item = await prisma.filament.findFirst({
@@ -45,15 +56,7 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
 
           operations.push(
             prisma.usageLog.create({
-              data: {
-                itemType: "FILAMENT",
-                itemId: entry.itemId,
-                filamentId: entry.itemId,
-                amount: entry.amount,
-                unit: "g",
-                notes: entry.notes || null,
-                userId,
-              },
+              data: { ...shared, itemType: "FILAMENT", filamentId: entry.itemId, unit: "g", itemName: snapshotItemName(item.name) },
             }),
             prisma.filament.update({
               where: { id: entry.itemId },
@@ -71,15 +74,7 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
 
           operations.push(
             prisma.usageLog.create({
-              data: {
-                itemType: "RESIN",
-                itemId: entry.itemId,
-                resinId: entry.itemId,
-                amount: entry.amount,
-                unit: "ml",
-                notes: entry.notes || null,
-                userId,
-              },
+              data: { ...shared, itemType: "RESIN", resinId: entry.itemId, unit: resinUnitLabel(item.unit), itemName: snapshotItemName(item.name) },
             }),
             prisma.resin.update({
               where: { id: entry.itemId },
@@ -97,15 +92,7 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
 
           operations.push(
             prisma.usageLog.create({
-              data: {
-                itemType: "PAINT",
-                itemId: entry.itemId,
-                paintId: entry.itemId,
-                amount: entry.amount,
-                unit: "ml",
-                notes: entry.notes || null,
-                userId,
-              },
+              data: { ...shared, itemType: "PAINT", paintId: entry.itemId, unit: "ml", itemName: snapshotItemName(item.name) },
             }),
             prisma.paint.update({
               where: { id: entry.itemId },
@@ -123,15 +110,7 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
 
           operations.push(
             prisma.usageLog.create({
-              data: {
-                itemType: "SUPPLY",
-                itemId: entry.itemId,
-                supplyId: entry.itemId,
-                amount: entry.amount,
-                unit: item.unit,
-                notes: entry.notes || null,
-                userId,
-              },
+              data: { ...shared, itemType: "SUPPLY", supplyId: entry.itemId, unit: item.unit, itemName: snapshotItemName(item.name) },
             }),
             prisma.supply.update({
               where: { id: entry.itemId },
@@ -144,7 +123,12 @@ export async function logBatchUsage(input: unknown): Promise<ActionResult> {
       }
     }
 
-    await prisma.$transaction(operations);
+    try {
+      await prisma.$transaction(operations);
+    } catch (err) {
+      // Same dialog submitted again: the first submit already committed every entry (all-or-nothing).
+      if (!(idempotencyKey && isUniqueViolation(err))) throw err;
+    }
 
     // Revalidate all affected pages
     revalidatePath("/dashboard");

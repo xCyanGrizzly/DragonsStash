@@ -22,27 +22,33 @@ model User {
   emailVerified  DateTime?
   image          String?
   hashedPassword String?
-  role           Role      @default(ADMIN)
+  role           Role      @default(USER)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  accounts  Account[]
-  sessions  Session[]
-  filaments Filament[]
-  resins    Resin[]
-  paints    Paint[]
-  supplies  Supply[]
-  vendors   Vendor[]
-  locations Location[]
-  usageLogs    UsageLog[]
-  tags         Tag[]
-  settings     UserSettings?
-  telegramLink TelegramLink?
-  kickstarters Kickstarter[]
-  inviteCodes    InviteCode[]   @relation("InviteCreator")
-  usedInvite     InviteCode?    @relation("InviteUser", fields: [usedInviteId], references: [id], onDelete: SetNull)
-  usedInviteId   String?
-  manualUploads  ManualUpload[]
+  accounts         Account[]
+  sessions         Session[]
+  filaments        Filament[]
+  resins           Resin[]
+  paints           Paint[]
+  supplies         Supply[]
+  vendors          Vendor[]
+  locations        Location[]
+  usageLogs        UsageLog[]
+  tags             Tag[]
+  settings         UserSettings?
+  telegramLink     TelegramLink?
+  kickstarters     Kickstarter[]
+  inviteCodes      InviteCode[]      @relation("InviteCreator")
+  usedInvite       InviteCode?       @relation("InviteUser", fields: [usedInviteId], references: [id], onDelete: SetNull)
+  usedInviteId     String?
+  manualUploads    ManualUpload[]
+  rangeFollows     RangeFollow[]
+  wishlistItems    WishlistItem[]
+  showcase         Showcase?
+  giftReservations GiftReservation[]
+  colourDismissals ColourSuggestionDismissal[]
+  colourGoals      ColourGoal[]
 }
 
 model Account {
@@ -145,12 +151,17 @@ model Filament {
   userId     String
   vendorId   String?
   locationId String?
+  /// Optional link to a catalogue spool (FILAMENT product). Set only when the user picks one; never by sync.
+  catalogueVariantId       String?
+  /// Set when the owner skipped catalogue matching for this filament.
+  catalogueLinkDismissedAt DateTime?
 
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor    Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  location  Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  tags      TagOnFilament[]
-  usageLogs UsageLog[]
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor           Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  location         Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+  tags             TagOnFilament[]
+  usageLogs        UsageLog[]
 
   @@index([userId])
   @@index([vendorId])
@@ -158,6 +169,7 @@ model Filament {
   @@index([material])
   @@index([archived])
   @@index([brand])
+  @@index([catalogueVariantId])
 }
 
 model Resin {
@@ -167,8 +179,14 @@ model Resin {
   resinType    String    @db.VarChar(32)
   color        String    @db.VarChar(64)
   colorHex     String    @db.VarChar(7)
+  /// Amount in `unit` (column name kept for compatibility; it is not always ml).
   bottleSize   Float
-  usedML       Float     @default(0)
+  /// Amount used, in `unit` (column name kept for compatibility).
+  usedML       Float      @default(0)
+  unit         AmountUnit @default(ML)
+  openedAt     DateTime?
+  expiresAt    DateTime?
+  batch        String?    @db.VarChar(64)
   purchaseDate DateTime?
   cost         Float?
   notes        String?   @db.Text
@@ -194,32 +212,43 @@ model Resin {
   @@index([brand])
 }
 
+/// Unit a resin bottle is measured in. Never converted.
+enum AmountUnit {
+  ML
+  G
+}
+
 model Paint {
-  id           String    @id @default(cuid())
-  name         String    @db.VarChar(128)
-  brand        String    @db.VarChar(64)
-  line         String?   @db.VarChar(64)
-  color        String    @db.VarChar(64)
-  colorHex     String    @db.VarChar(7)
-  finish       String    @db.VarChar(32)
-  volumeML     Float
-  usedML       Float     @default(0)
-  purchaseDate DateTime?
-  cost         Float?
-  notes        String?   @db.Text
-  archived     Boolean   @default(false)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                       String    @id @default(cuid())
+  name                     String    @db.VarChar(128)
+  brand                    String    @db.VarChar(64)
+  line                     String?   @db.VarChar(64)
+  color                    String    @db.VarChar(64)
+  colorHex                 String    @db.VarChar(7)
+  finish                   String    @db.VarChar(32)
+  volumeML                 Float
+  usedML                   Float     @default(0)
+  purchaseDate             DateTime?
+  cost                     Float?
+  notes                    String?   @db.Text
+  archived                 Boolean   @default(false)
+  /// Optional link to the global catalogue. Catalogue sync never writes Paint fields.
+  catalogueVariantId       String?
+  /// Set when the owner skipped catalogue matching for this paint.
+  catalogueLinkDismissedAt DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   userId     String
   vendorId   String?
   locationId String?
 
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor    Vendor?       @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  location  Location?     @relation(fields: [locationId], references: [id], onDelete: SetNull)
-  tags      TagOnPaint[]
-  usageLogs UsageLog[]
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor           Vendor?         @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  location         Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  tags             TagOnPaint[]
+  usageLogs        UsageLog[]
+  catalogueVariant ProductVariant? @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([vendorId])
@@ -227,6 +256,7 @@ model Paint {
   @@index([finish])
   @@index([archived])
   @@index([brand])
+  @@index([catalogueVariantId])
 }
 
 model Tag {
@@ -296,9 +326,9 @@ model Supply {
   vendorId   String?
   locationId String?
 
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor    Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  location  Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor    Vendor?       @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  location  Location?     @relation(fields: [locationId], references: [id], onDelete: SetNull)
   tags      TagOnSupply[]
   usageLogs UsageLog[]
 
@@ -329,17 +359,22 @@ model UsageLog {
   notes     String?  @db.Text
   createdAt DateTime @default(now())
   userId    String
+  /// Client-generated UUID (one per dialog open). A repeat is "already applied", never a second deduction.
+  idempotencyKey String? @db.VarChar(64)
+  /// Item name at logging time; shown with "(deleted)" once the item is gone.
+  itemName  String?  @db.VarChar(128)
 
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  filament   Filament? @relation(fields: [filamentId], references: [id], onDelete: Cascade)
+  filament   Filament? @relation(fields: [filamentId], references: [id], onDelete: SetNull)
   filamentId String?
-  resin      Resin?    @relation(fields: [resinId], references: [id], onDelete: Cascade)
+  resin      Resin?    @relation(fields: [resinId], references: [id], onDelete: SetNull)
   resinId    String?
-  paint      Paint?    @relation(fields: [paintId], references: [id], onDelete: Cascade)
+  paint      Paint?    @relation(fields: [paintId], references: [id], onDelete: SetNull)
   paintId    String?
-  supply     Supply?   @relation(fields: [supplyId], references: [id], onDelete: Cascade)
+  supply     Supply?   @relation(fields: [supplyId], references: [id], onDelete: SetNull)
   supplyId   String?
 
+  @@unique([userId, idempotencyKey])
   @@index([userId])
   @@index([itemType, itemId])
   @@index([createdAt])
@@ -421,22 +456,22 @@ model TelegramAccount {
 }
 
 model TelegramChannel {
-  id         String      @id @default(cuid())
-  telegramId BigInt      @unique
-  title      String
-  type       ChannelType
-  isForum    Boolean     @default(false)
-  isActive   Boolean     @default(false)
-  category   String?     @db.VarChar(64)
+  id               String      @id @default(cuid())
+  telegramId       BigInt      @unique
+  title            String
+  type             ChannelType
+  isForum          Boolean     @default(false)
+  isActive         Boolean     @default(false)
+  category         String?     @db.VarChar(64)
   /// Whether this chat currently allows forwarding/saving (the inverse of
   /// TDLib's chat.has_protected_content). Null = not yet checked; treated the
   /// same as false everywhere in the worker (safe default: use the
   /// download+reupload path until this is confirmed true).
   allowsForwarding Boolean?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
-  autoGroupEnabled Boolean     @default(true)
+  autoGroupEnabled Boolean @default(true)
 
   accountMaps     AccountChannelMap[]
   packages        Package[]
@@ -468,9 +503,9 @@ model AccountChannelMap {
   consecutiveEmptyScans  Int         @default(0)
   createdAt              DateTime    @default(now())
 
-  account        TelegramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  channel        TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  topicProgress  TopicProgress[]
+  account       TelegramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  channel       TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  topicProgress TopicProgress[]
 
   @@unique([accountId, channelId])
   @@index([accountId])
@@ -479,43 +514,43 @@ model AccountChannelMap {
 }
 
 model Package {
-  id              String      @id @default(cuid())
-  contentHash     String      @unique
-  fileName        String
-  fileSize        BigInt
-  archiveType     ArchiveType
-  creator         String?
-  sourceChannelId String
-  sourceMessageId BigInt
-  sourceTopicId   BigInt?
+  id               String      @id @default(cuid())
+  contentHash      String      @unique
+  fileName         String
+  fileSize         BigInt
+  archiveType      ArchiveType
+  creator          String?
+  sourceChannelId  String
+  sourceMessageId  BigInt
+  sourceTopicId    BigInt?
   /// TDLib's `remote.unique_id` for the FIRST part's file. Stable across
   /// reposts of identical content in the same channel — used as the
   /// strongest pre-download dedup signal (no false positives unlike
   /// fileName + size matching).
-  remoteUniqueId  String?
-  destChannelId   String?
-  destMessageId   BigInt?
-  destMessageIds  BigInt[]    @default([])
-  isMultipart     Boolean     @default(false)
-  partCount       Int         @default(1)
-  fileCount       Int         @default(0)
-  tags            String[]    @default([])
-  sourceCaption   String?     // Caption text from source Telegram message
-  replyToMessageId BigInt?    // reply_to_message_id from source message (for reply chain grouping)
-  previewData     Bytes?      // JPEG thumbnail from nearby Telegram photo (stored as raw bytes)
-  previewMsgId    BigInt?     // Telegram message ID of the matched photo
-  packageGroupId  String?
-  indexedAt        DateTime   @default(now())
-  createdAt       DateTime    @default(now())
+  remoteUniqueId   String?
+  destChannelId    String?
+  destMessageId    BigInt?
+  destMessageIds   BigInt[]    @default([])
+  isMultipart      Boolean     @default(false)
+  partCount        Int         @default(1)
+  fileCount        Int         @default(0)
+  tags             String[]    @default([])
+  sourceCaption    String? // Caption text from source Telegram message
+  replyToMessageId BigInt? // reply_to_message_id from source message (for reply chain grouping)
+  previewData      Bytes? // JPEG thumbnail from nearby Telegram photo (stored as raw bytes)
+  previewMsgId     BigInt? // Telegram message ID of the matched photo
+  packageGroupId   String?
+  indexedAt        DateTime    @default(now())
+  createdAt        DateTime    @default(now())
 
-  sourceChannel   TelegramChannel      @relation(fields: [sourceChannelId], references: [id])
-  packageGroup    PackageGroup?        @relation(fields: [packageGroupId], references: [id], onDelete: SetNull)
-  files           PackageFile[]
-  ingestionRun    IngestionRun?        @relation(fields: [ingestionRunId], references: [id])
-  ingestionRunId  String?
-  sendRequests      BotSendRequest[]
-  extractRequests   ArchiveExtractRequest[]
-  kickstarterLinks  KickstarterPackage[]
+  sourceChannel    TelegramChannel         @relation(fields: [sourceChannelId], references: [id])
+  packageGroup     PackageGroup?           @relation(fields: [packageGroupId], references: [id], onDelete: SetNull)
+  files            PackageFile[]
+  ingestionRun     IngestionRun?           @relation(fields: [ingestionRunId], references: [id])
+  ingestionRunId   String?
+  sendRequests     BotSendRequest[]
+  extractRequests  ArchiveExtractRequest[]
+  kickstarterLinks KickstarterPackage[]
 
   @@index([sourceChannelId])
   @@index([destChannelId])
@@ -529,7 +564,7 @@ model Package {
 }
 
 model PackageFile {
-  id               String @id @default(cuid())
+  id               String  @id @default(cuid())
   packageId        String
   path             String
   fileName         String
@@ -547,17 +582,17 @@ model PackageFile {
 }
 
 model PackageGroup {
-  id              String           @id @default(cuid())
+  id              String         @id @default(cuid())
   name            String
   mediaAlbumId    String?
   sourceChannelId String
-  groupingSource  GroupingSource   @default(MANUAL)
+  groupingSource  GroupingSource @default(MANUAL)
   previewData     Bytes?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
-  packages        Package[]
-  sourceChannel   TelegramChannel  @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
+  packages      Package[]
+  sourceChannel TelegramChannel @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
 
   @@unique([mediaAlbumId, sourceChannelId])
   @@index([sourceChannelId])
@@ -579,18 +614,18 @@ model IngestionRun {
   errorMessage    String?
 
   // Live activity tracking — written by worker in real-time
-  currentActivity String?         // Human-readable: "Downloading pack.zip (part 2/5)"
-  currentStep     String?         // Machine-readable step key
-  currentChannel  String?         // Channel title being processed
-  currentFile     String?         // File currently being processed
-  currentFileNum  Int?            // Which archive set (1-indexed)
-  totalFiles      Int?            // Total archive sets found
-  downloadedBytes BigInt?         // Current download progress in bytes
-  totalBytes      BigInt?         // Total size of current download
-  downloadPercent Int?            // 0-100
-  lastActivityAt  DateTime?       // When activity was last updated
-  currentTopicId             BigInt?  // Forum topic currently being processed (live "skip topic")
-  currentAccountChannelMapId String?  // AccountChannelMap owning the topic being processed
+  currentActivity            String? // Human-readable: "Downloading pack.zip (part 2/5)"
+  currentStep                String? // Machine-readable step key
+  currentChannel             String? // Channel title being processed
+  currentFile                String? // File currently being processed
+  currentFileNum             Int? // Which archive set (1-indexed)
+  totalFiles                 Int? // Total archive sets found
+  downloadedBytes            BigInt? // Current download progress in bytes
+  totalBytes                 BigInt? // Total size of current download
+  downloadPercent            Int? // 0-100
+  lastActivityAt             DateTime? // When activity was last updated
+  currentTopicId             BigInt? // Forum topic currently being processed (live "skip topic")
+  currentAccountChannelMapId String? // AccountChannelMap owning the topic being processed
 
   account  TelegramAccount @relation(fields: [accountId], references: [id])
   packages Package[]
@@ -602,7 +637,7 @@ model IngestionRun {
 }
 
 model TopicProgress {
-  id                     String  @id @default(cuid())
+  id                     String    @id @default(cuid())
   accountChannelMapId    String
   topicId                BigInt
   topicName              String?
@@ -645,8 +680,8 @@ model InviteCode {
   createdBy String
   createdAt DateTime  @default(now())
 
-  creator  User   @relation("InviteCreator", fields: [createdBy], references: [id], onDelete: Cascade)
-  usedBy   User[] @relation("InviteUser")
+  creator User   @relation("InviteCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  usedBy  User[] @relation("InviteUser")
 
   @@index([code])
   @@map("invite_codes")
@@ -695,17 +730,17 @@ model TelegramLink {
 
 /// A queued request to send a package to a Telegram user via the bot.
 model BotSendRequest {
-  id               String        @id @default(cuid())
-  packageId        String
-  telegramLinkId   String
+  id                String        @id @default(cuid())
+  packageId         String
+  telegramLinkId    String
   requestedByUserId String
-  status           BotSendStatus @default(PENDING)
-  error            String?
-  createdAt        DateTime      @default(now())
-  completedAt      DateTime?
+  status            BotSendStatus @default(PENDING)
+  error             String?
+  createdAt         DateTime      @default(now())
+  completedAt       DateTime?
 
-  package       Package       @relation(fields: [packageId], references: [id])
-  telegramLink  TelegramLink  @relation(fields: [telegramLinkId], references: [id], onDelete: Cascade)
+  package      Package      @relation(fields: [packageId], references: [id])
+  telegramLink TelegramLink @relation(fields: [telegramLinkId], references: [id], onDelete: Cascade)
 
   @@index([status])
   @@index([telegramLinkId])
@@ -742,10 +777,10 @@ enum ExtractStatus {
 model ArchiveExtractRequest {
   id          String        @id @default(cuid())
   packageId   String
-  filePath    String        @db.VarChar(1024)  // path within archive to extract
+  filePath    String        @db.VarChar(1024) // path within archive to extract
   status      ExtractStatus @default(PENDING)
-  imageData   Bytes?        // extracted image bytes (JPEG/PNG/WebP)
-  contentType String?       @db.VarChar(64)    // MIME type of extracted image
+  imageData   Bytes? // extracted image bytes (JPEG/PNG/WebP)
+  contentType String?       @db.VarChar(64) // MIME type of extracted image
   error       String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -769,26 +804,26 @@ enum SkipReason {
 }
 
 model SkippedPackage {
-  id              String           @id @default(cuid())
+  id              String          @id @default(cuid())
   fileName        String
   fileSize        BigInt
   reason          SkipReason
   errorMessage    String?
   sourceChannelId String
-  sourceChannel   TelegramChannel  @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
+  sourceChannel   TelegramChannel @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
   sourceMessageId BigInt
   sourceTopicId   BigInt?
-  isMultipart     Boolean          @default(false)
-  partCount       Int              @default(1)
+  isMultipart     Boolean         @default(false)
+  partCount       Int             @default(1)
   /// How many times the worker has tried to process this source message.
   /// The worker auto-retries failures across cycles up to a configurable cap
   /// (WORKER_MAX_SKIP_ATTEMPTS, default 5). After the cap, the watermark is
   /// allowed to advance past the failure so cycles aren't pinned forever;
   /// the user can manually retry via the UI to reset and try again.
-  attemptCount    Int              @default(1)
+  attemptCount    Int             @default(1)
   accountId       String
-  account         TelegramAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  createdAt       DateTime         @default(now())
+  account         TelegramAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt       DateTime        @default(now())
 
   @@unique([sourceChannelId, sourceMessageId])
   @@index([reason])
@@ -812,9 +847,9 @@ enum PaymentStatus {
 }
 
 model KickstarterHost {
-  id           String        @id @default(cuid())
-  name         String        @unique
-  createdAt    DateTime      @default(now())
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
 
   kickstarters Kickstarter[]
 
@@ -822,17 +857,17 @@ model KickstarterHost {
 }
 
 model Kickstarter {
-  id              String          @id @default(cuid())
-  name            String
-  link            String?
-  filesUrl        String?
-  deliveryStatus  DeliveryStatus  @default(NOT_DELIVERED)
-  paymentStatus   PaymentStatus   @default(UNPAID)
-  notes           String?
-  hostId          String?
-  userId          String
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id             String         @id @default(cuid())
+  name           String
+  link           String?
+  filesUrl       String?
+  deliveryStatus DeliveryStatus @default(NOT_DELIVERED)
+  paymentStatus  PaymentStatus  @default(UNPAID)
+  notes          String?
+  hostId         String?
+  userId         String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   host     KickstarterHost?     @relation(fields: [hostId], references: [id], onDelete: SetNull)
   user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -900,15 +935,15 @@ model SystemNotification {
 }
 
 model GroupingRule {
-  id              String          @id @default(cuid())
-  sourceChannelId String
-  pattern         String          // Regex or keyword pattern learned from manual grouping
-  signalType      GroupingSource  // Which grouping signal this rule applies to
-  confidence      Float           @default(1.0)
-  createdAt       DateTime        @default(now())
-  createdByGroupId String?        // The manual group that spawned this rule
+  id               String         @id @default(cuid())
+  sourceChannelId  String
+  pattern          String // Regex or keyword pattern learned from manual grouping
+  signalType       GroupingSource // Which grouping signal this rule applies to
+  confidence       Float          @default(1.0)
+  createdAt        DateTime       @default(now())
+  createdByGroupId String? // The manual group that spawned this rule
 
-  sourceChannel   TelegramChannel @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
+  sourceChannel TelegramChannel @relation(fields: [sourceChannelId], references: [id], onDelete: Cascade)
 
   @@index([sourceChannelId])
   @@map("grouping_rules")
@@ -922,31 +957,337 @@ enum ManualUploadStatus {
 }
 
 model ManualUpload {
-  id              String             @id @default(cuid())
-  status          ManualUploadStatus @default(PENDING)
-  groupName       String?            // Group name if multiple files
-  userId          String
-  errorMessage    String?
-  createdAt       DateTime           @default(now())
-  completedAt     DateTime?
+  id           String             @id @default(cuid())
+  status       ManualUploadStatus @default(PENDING)
+  groupName    String? // Group name if multiple files
+  userId       String
+  errorMessage String?
+  createdAt    DateTime           @default(now())
+  completedAt  DateTime?
 
-  files           ManualUploadFile[]
-  user            User               @relation(fields: [userId], references: [id])
+  files ManualUploadFile[]
+  user  User               @relation(fields: [userId], references: [id])
 
   @@index([status])
   @@map("manual_uploads")
 }
 
 model ManualUploadFile {
-  id              String       @id @default(cuid())
-  uploadId        String
-  fileName        String
-  filePath        String       // Path on shared volume
-  fileSize        BigInt
-  packageId       String?      // Set after processing
+  id        String  @id @default(cuid())
+  uploadId  String
+  fileName  String
+  filePath  String // Path on shared volume
+  fileSize  BigInt
+  packageId String? // Set after processing
 
-  upload          ManualUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  upload ManualUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
 
   @@index([uploadId])
   @@map("manual_upload_files")
+}
+
+// ───────────────────────────────────────
+// Global catalogue (shared across users; never edited by users)
+// ───────────────────────────────────────
+
+enum CatalogueKind {
+  PAINT
+  FILAMENT
+  RESIN
+  SUPPLY
+}
+
+enum CatalogueStatus {
+  ACTIVE
+  DISCONTINUED
+  /// No longer present upstream. Kept so links and history survive.
+  UNLISTED
+}
+
+enum CatalogueSyncStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model CatalogueSource {
+  id          String   @id @default(cuid())
+  key         String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(128)
+  homepage    String?  @db.VarChar(512)
+  license     String   @db.VarChar(64)
+  attribution String   @db.Text
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  records SourceRecord[]
+  runs    CatalogueSyncRun[]
+
+  @@map("catalogue_sources")
+}
+
+model CatalogueBrand {
+  id        String   @id @default(cuid())
+  slug      String   @unique @db.VarChar(64)
+  name      String   @db.VarChar(128)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ranges   ProductRange[]
+  products CatalogueProduct[]
+
+  @@map("catalogue_brands")
+}
+
+model ProductRange {
+  id           String        @id @default(cuid())
+  brandId      String
+  kind         CatalogueKind
+  slug         String        @db.VarChar(96)
+  name         String        @db.VarChar(128)
+  line         String?       @db.VarChar(64)
+  format       String?       @db.VarChar(32)
+  discontinued Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  brand    CatalogueBrand     @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  products CatalogueProduct[]
+  follows  RangeFollow[]
+
+  @@unique([brandId, kind, slug])
+  @@map("product_ranges")
+}
+
+model CatalogueProduct {
+  id        String          @id @default(cuid())
+  kind      CatalogueKind
+  brandId   String
+  rangeId   String?
+  name      String          @db.VarChar(160)
+  status    CatalogueStatus @default(ACTIVE)
+  /// Paint behaviour from the source: opaque, contrast, wash, glaze, ink, primer, varnish, medium, technical.
+  paintType String?         @db.VarChar(16)
+  metallic  Boolean         @default(false)
+  /// Filament material from the source (PLA, PETG, PA12, …). Null for paints.
+  material  String?         @db.VarChar(32)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  brand    CatalogueBrand   @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  range    ProductRange?    @relation(fields: [rangeId], references: [id], onDelete: SetNull)
+  variants ProductVariant[]
+
+  @@index([kind, brandId])
+  @@index([rangeId])
+  @@index([name])
+  @@map("catalogue_products")
+}
+
+model ProductVariant {
+  id                String          @id @default(cuid())
+  productId         String
+  /// Null for single-variant products (most paints).
+  label             String?         @db.VarChar(128)
+  code              String?         @db.VarChar(64)
+  gtin              String?         @db.VarChar(14)
+  colorHex          String?         @db.VarChar(7)
+  volumeMl          Float?
+  netWeightG        Float?
+  diameterMm        Float?
+  emptySpoolWeightG Float?
+  status            CatalogueStatus @default(ACTIVE)
+  /// OKLab / OKLCh of colorHex, written only by the worker. Null when the hex is missing or invalid.
+  oklabL             Float?
+  oklabA             Float?
+  oklabB             Float?
+  oklchC             Float?
+  oklchH             Float?
+  colourFamily       String?        @db.VarChar(16)
+  lightnessBand      String?        @db.VarChar(8)
+  /// The colorHex the values above came from. Differs from colorHex → the worker recomputes.
+  colourComputedFrom String?        @db.VarChar(7)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  product       CatalogueProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sourceRecords SourceRecord[]
+  paints        Paint[]
+  filaments     Filament[]
+  wishlistItems WishlistItem[]
+
+  @@index([productId])
+  @@index([gtin])
+  @@index([colourFamily, lightnessBand])
+  @@map("product_variants")
+}
+
+model SourceRecord {
+  id           String    @id @default(cuid())
+  sourceId     String
+  externalId   String    @db.VarChar(191)
+  variantId    String
+  /// sha256 of the normalised record; equal hash = unchanged.
+  contentHash  String    @db.VarChar(64)
+  payload      Json
+  firstSeenAt  DateTime  @default(now())
+  lastSeenAt   DateTime
+  missingSince DateTime?
+
+  source  CatalogueSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  variant ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([sourceId, externalId])
+  @@index([variantId])
+  @@index([firstSeenAt])
+  @@map("catalogue_source_records")
+}
+
+/// A user's interest in a catalogue range (drives "new in followed ranges").
+model RangeFollow {
+  id        String   @id @default(cuid())
+  userId    String
+  rangeId   String
+  createdAt DateTime @default(now())
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  range ProductRange @relation(fields: [rangeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, rangeId])
+  @@index([rangeId])
+  @@map("range_follows")
+}
+
+/// A colour gap or a single suggestion the owner dismissed. Written only by the app.
+model ColourSuggestionDismissal {
+  id        String   @id @default(cuid())
+  userId    String
+  /// gap:<family>:<band>:<class> or suggest:<contextKey>:<variantId>
+  key       String   @db.VarChar(160)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("colour_suggestion_dismissals")
+}
+
+/// A private colour goal (e.g. a triad). Written only by the app; never shown in the showcase.
+model ColourGoal {
+  id                String   @id @default(cuid())
+  userId            String
+  name              String   @db.VarChar(80)
+  note              String?  @db.VarChar(500)
+  /// Catalogue brand ids; empty = any brand.
+  preferredBrandIds String[] @default([])
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targets ColourGoalTarget[]
+
+  @@index([userId])
+  @@map("colour_goals")
+}
+
+model ColourGoalTarget {
+  id             String @id @default(cuid())
+  goalId         String
+  label          String @db.VarChar(40)
+  /// #RRGGBB
+  hex            String @db.VarChar(7)
+  /// close | near | loose (validated by Zod)
+  tolerance      String @default("near") @db.VarChar(8)
+  /// OPAQUE | METALLIC | TRANSLUCENT | TECHNICAL (validated by Zod)
+  specialtyClass String @default("OPAQUE") @db.VarChar(16)
+  position       Int
+
+  goal ColourGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@map("colour_goal_targets")
+}
+
+model CatalogueSyncRun {
+  id           String              @id @default(cuid())
+  sourceId     String
+  status       CatalogueSyncStatus @default(RUNNING)
+  trigger      String              @db.VarChar(16)
+  dryRun       Boolean             @default(false)
+  upstreamRef  String?             @db.VarChar(64)
+  startedAt    DateTime            @default(now())
+  finishedAt   DateTime?
+  created      Int                 @default(0)
+  updated      Int                 @default(0)
+  unchanged    Int                 @default(0)
+  unlisted     Int                 @default(0)
+  skipped      Int                 @default(0)
+  errorMessage String?             @db.Text
+
+  source CatalogueSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@index([sourceId, startedAt])
+  @@index([status])
+  @@map("catalogue_sync_runs")
+}
+
+enum WishlistPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+/// Something a user wants. Only ever created by the user (never by sync).
+model WishlistItem {
+  id                 String           @id @default(cuid())
+  userId             String
+  /// Null = "other" (free text that does not map to an inventory type).
+  kind               CatalogueKind?
+  catalogueVariantId String?
+  name               String           @db.VarChar(160)
+  brand              String?          @db.VarChar(128)
+  /// http(s) link stored as text; never fetched by the server.
+  url                String?          @db.VarChar(2048)
+  quantity           Int              @default(1)
+  priority           WishlistPriority @default(MEDIUM)
+  note               String?          @db.VarChar(1024)
+  purchasedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalogueVariant ProductVariant?  @relation(fields: [catalogueVariantId], references: [id], onDelete: SetNull)
+  reservation      GiftReservation?
+
+  @@index([userId])
+  @@index([catalogueVariantId])
+  @@map("wishlist_items")
+}
+
+/// A logged-in user's promise to buy someone's wishlist item. The owner never sees who.
+model GiftReservation {
+  id             String   @id @default(cuid())
+  wishlistItemId String   @unique
+  reserverId     String
+  createdAt      DateTime @default(now())
+
+  wishlistItem WishlistItem @relation(fields: [wishlistItemId], references: [id], onDelete: Cascade)
+  reserver     User         @relation(fields: [reserverId], references: [id], onDelete: Cascade)
+
+  @@index([reserverId])
+  @@map("gift_reservations")
+}
+
+/// Opt-in, read-only view of a user's collection. Off by default.
+model Showcase {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  enabled        Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("showcases")
 }

@@ -1,9 +1,11 @@
 import { z } from "zod/v4";
 
+const httpUrl = z.url({ protocol: /^https?$/, error: "Must be an http(s) link" });
+
 export const kickstarterSchema = z.object({
   name: z.string().min(1, "Name is required").max(200),
-  link: z.string().url().optional().or(z.literal("")),
-  filesUrl: z.string().url().optional().or(z.literal("")),
+  link: httpUrl.optional().or(z.literal("")),
+  filesUrl: httpUrl.optional().or(z.literal("")),
   deliveryStatus: z.enum(["NOT_DELIVERED", "PARTIAL", "DELIVERED"]),
   paymentStatus: z.enum(["PAID", "UNPAID"]),
   hostId: z.string().optional().or(z.literal("")),

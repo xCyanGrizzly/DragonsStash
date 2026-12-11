@@ -52,17 +52,22 @@ export function NotificationBell() {
     }
   }, []);
 
-  // Poll every 30 seconds + on mount
+  // Poll every 30 seconds + on mount. The first fetch runs from a zero-delay timer, so the
+  // effect never sets state synchronously (react-hooks/set-state-in-effect).
   useEffect(() => {
-    fetchNotifications();
+    const first = setTimeout(fetchNotifications, 0);
     const interval = setInterval(fetchNotifications, 30_000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(first);
+      clearInterval(interval);
+    };
   }, [fetchNotifications]);
 
-  // Refresh when popover opens
-  useEffect(() => {
-    if (open) fetchNotifications();
-  }, [open, fetchNotifications]);
+  // Refresh when the popover opens: from the event, not from an effect.
+  function handleOpenChange(next: boolean) {
+    setOpen(next);
+    if (next) fetchNotifications();
+  }
 
   async function handleMarkAllRead() {
     try {
@@ -152,7 +157,7 @@ export function NotificationBell() {
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative h-9 w-9">
           <Bell className="h-4 w-4" />

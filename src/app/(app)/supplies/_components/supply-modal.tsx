@@ -9,11 +9,13 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SupplyForm } from "./supply-form";
+import type { InventoryPrefill } from "@/types/wishlist.types";
 
 interface SupplyModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   supply?: Parameters<typeof SupplyForm>[0]["supply"];
+  prefill?: InventoryPrefill;
   vendors: { id: string; name: string }[];
   locations: { id: string; name: string }[];
 }
@@ -22,6 +24,7 @@ export function SupplyModal({
   open,
   onOpenChange,
   supply,
+  prefill,
   vendors,
   locations,
 }: SupplyModalProps) {
@@ -39,6 +42,7 @@ export function SupplyModal({
         <ScrollArea className="max-h-[70vh] pr-4">
           <SupplyForm
             supply={supply}
+            prefill={prefill}
             vendors={vendors}
             locations={locations}
             onSuccess={() => onOpenChange(false)}
