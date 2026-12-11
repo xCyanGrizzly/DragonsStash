@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { resinUnitLabel } from "@/lib/resin/resin";
 import type { DataTableSearchParams } from "@/types/table.types";
 
 // ─── Item picker data ─────────────────────────────────
@@ -20,7 +21,7 @@ export async function getAllUserItems(userId: string): Promise<PickerItem[]> {
     }),
     prisma.resin.findMany({
       where: { userId, archived: false },
-      select: { id: true, name: true },
+      select: { id: true, name: true, unit: true },
       orderBy: { name: "asc" },
     }),
     prisma.paint.findMany({
@@ -37,7 +38,7 @@ export async function getAllUserItems(userId: string): Promise<PickerItem[]> {
 
   return [
     ...filaments.map((f) => ({ id: f.id, name: f.name, type: "FILAMENT" as const, unit: "g" })),
-    ...resins.map((r) => ({ id: r.id, name: r.name, type: "RESIN" as const, unit: "ml" })),
+    ...resins.map((r) => ({ id: r.id, name: r.name, type: "RESIN" as const, unit: resinUnitLabel(r.unit) })),
     ...paints.map((p) => ({ id: p.id, name: p.name, type: "PAINT" as const, unit: "ml" })),
     ...supplies.map((s) => ({ id: s.id, name: s.name, type: "SUPPLY" as const, unit: s.unit })),
   ];

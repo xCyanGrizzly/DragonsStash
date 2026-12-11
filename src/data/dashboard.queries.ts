@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/prisma";
+import { resinUnitLabel } from "@/lib/resin/resin";
 
 interface LowStockItem {
   id: string;
   name: string;
   type: "filament" | "resin" | "paint" | "supply";
   colorHex: string;
+  /** Display unit of `remaining`/`total` (g, ml, or the supply's own unit). */
+  unit: string;
   remaining: number;
   total: number;
   percent: number;
@@ -53,6 +56,7 @@ export async function getDashboardStats(
         colorHex: true,
         bottleSize: true,
         usedML: true,
+        unit: true,
         cost: true,
       },
     }),
@@ -75,6 +79,7 @@ export async function getDashboardStats(
         colorHex: true,
         totalAmount: true,
         usedAmount: true,
+        unit: true,
         cost: true,
       },
     }),
@@ -116,6 +121,7 @@ export async function getDashboardStats(
         name: f.name,
         type: "filament",
         colorHex: f.colorHex,
+        unit: "g",
         remaining,
         total: f.spoolWeight,
         percent,
@@ -132,6 +138,7 @@ export async function getDashboardStats(
         name: r.name,
         type: "resin",
         colorHex: r.colorHex,
+        unit: resinUnitLabel(r.unit),
         remaining,
         total: r.bottleSize,
         percent,
@@ -148,6 +155,7 @@ export async function getDashboardStats(
         name: p.name,
         type: "paint",
         colorHex: p.colorHex,
+        unit: "ml",
         remaining,
         total: p.volumeML,
         percent,
@@ -164,6 +172,7 @@ export async function getDashboardStats(
         name: s.name,
         type: "supply",
         colorHex: s.colorHex ?? "#6b7280",
+        unit: s.unit,
         remaining,
         total: s.totalAmount,
         percent,

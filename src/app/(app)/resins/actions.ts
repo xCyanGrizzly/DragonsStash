@@ -6,6 +6,22 @@ import { resinSchema } from "@/schemas/resin.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
+import { resinUnitLabel } from "@/lib/resin/resin";
+import type { ResinInput } from "@/schemas/resin.schema";
+
+/** "YYYY-MM-DD" → Date at 00:00 UTC; empty → null. */
+function day(value: string | undefined): Date | null {
+  return value ? new Date(value) : null;
+}
+
+function resinUnitFields(data: ResinInput) {
+  return {
+    unit: data.unit,
+    openedAt: day(data.openedAt),
+    expiresAt: day(data.expiresAt),
+    batch: data.batch?.trim() || null,
+  };
+}
 
 export async function createResin(input: unknown): Promise<ActionResult<{ id: string }>> {
   const session = await auth();
@@ -24,6 +40,7 @@ export async function createResin(input: unknown): Promise<ActionResult<{ id: st
         colorHex: parsed.data.colorHex,
         bottleSize: parsed.data.bottleSize,
         usedML: parsed.data.usedML,
+        ...resinUnitFields(parsed.data),
         purchaseDate: parsed.data.purchaseDate ? new Date(parsed.data.purchaseDate) : null,
         cost: parsed.data.cost ?? null,
         notes: parsed.data.notes || null,
@@ -62,6 +79,7 @@ export async function updateResin(id: string, input: unknown): Promise<ActionRes
         colorHex: parsed.data.colorHex,
         bottleSize: parsed.data.bottleSize,
         usedML: parsed.data.usedML,
+        ...resinUnitFields(parsed.data),
         purchaseDate: parsed.data.purchaseDate ? new Date(parsed.data.purchaseDate) : null,
         cost: parsed.data.cost ?? null,
         notes: parsed.data.notes || null,
@@ -133,7 +151,7 @@ export async function logResinUsage(resinId: string, input: unknown): Promise<Ac
           itemId: resinId,
           resinId,
           amount: parsed.data.amount,
-          unit: "ml",
+          unit: resinUnitLabel(existing.unit),
           notes: parsed.data.notes || null,
           userId: session.user.id,
         },

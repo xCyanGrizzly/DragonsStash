@@ -1,4 +1,4 @@
-export type CatalogItemType = "filament" | "resin" | "paint";
+export type CatalogItemType = "filament" | "paint";
 
 export interface CatalogItem {
   id: string;
@@ -8,7 +8,6 @@ export interface CatalogItem {
   color?: string;
   colorHex?: string;
   material?: string;
-  resinType?: string;
   line?: string;
   finish?: string;
   volume?: number;

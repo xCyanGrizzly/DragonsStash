@@ -9,7 +9,6 @@ import type { CatalogItem, CatalogItemType } from "@/types/catalog.types";
 
 const API_PATHS: Record<CatalogItemType, string> = {
   filament: "/api/catalog/filaments",
-  resin: "/api/catalog/resins",
   paint: "/api/catalog/paints",
 };
 
@@ -126,7 +125,6 @@ export function AutocompleteInput({
 
   function getSubLabel(item: CatalogItem): string | null {
     if (item.type === "filament" && item.material) return item.material;
-    if (item.type === "resin" && item.resinType) return item.resinType;
     if (item.type === "paint" && item.line) return item.line;
     return null;
   }

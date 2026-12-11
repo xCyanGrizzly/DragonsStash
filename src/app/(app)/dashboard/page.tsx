@@ -83,7 +83,7 @@ export default async function DashboardPage() {
                     <div className="text-right">
                       <p className="text-sm font-medium text-orange-400">
                         {Math.round(item.remaining)}
-                        {item.type === "filament" ? "g" : "ml"}
+                        {item.unit}
                       </p>
                       <p className="text-xs text-muted-foreground">{Math.round(item.percent)}% left</p>
                     </div>

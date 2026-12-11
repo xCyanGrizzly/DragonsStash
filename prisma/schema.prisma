@@ -175,8 +175,14 @@ model Resin {
   resinType    String    @db.VarChar(32)
   color        String    @db.VarChar(64)
   colorHex     String    @db.VarChar(7)
+  /// Amount in `unit` (column name kept for compatibility; it is not always ml).
   bottleSize   Float
-  usedML       Float     @default(0)
+  /// Amount used, in `unit` (column name kept for compatibility).
+  usedML       Float      @default(0)
+  unit         AmountUnit @default(ML)
+  openedAt     DateTime?
+  expiresAt    DateTime?
+  batch        String?    @db.VarChar(64)
   purchaseDate DateTime?
   cost         Float?
   notes        String?   @db.Text
@@ -200,6 +206,12 @@ model Resin {
   @@index([resinType])
   @@index([archived])
   @@index([brand])
+}
+
+/// Unit a resin bottle is measured in. Never converted.
+enum AmountUnit {
+  ML
+  G
 }
 
 model Paint {

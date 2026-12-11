@@ -5,6 +5,7 @@ import { MoreHorizontal, Pencil, Archive, Trash2, FlaskConical } from "lucide-re
 import { DataTableColumnHeader } from "@/components/shared/data-table-column-header";
 import { StatusBadge, getStockStatus } from "@/components/shared/status-badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
+import { resinExpiryStatus, resinUnitLabel } from "@/lib/resin/resin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,8 +23,12 @@ export interface ResinRow {
   resinType: string;
   color: string;
   colorHex: string;
+  unit: "ML" | "G";
   bottleSize: number;
   usedML: number;
+  openedAt: Date | string | null;
+  expiresAt: Date | string | null;
+  batch: string | null;
   cost: number | null;
   purchaseDate: Date | null;
   notes: string | null;
@@ -66,10 +71,14 @@ export function getResinColumns({
           lowStockThreshold,
           row.original.archived
         );
+        const expiry = resinExpiryStatus(row.original.expiresAt);
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{row.original.name}</span>
             <StatusBadge variant={status} />
+            {expiry === "expired" && <Badge variant="destructive" className="text-xs">Expired</Badge>}
+            {expiry === "soon" && <Badge variant="outline" className="text-xs">Expires within 30 days</Badge>}
+            {row.original.batch && <span className="text-xs text-muted-foreground">Batch {row.original.batch}</span>}
           </div>
         );
       },
@@ -112,7 +121,7 @@ export function getResinColumns({
               />
             </div>
             <span className="text-xs text-muted-foreground w-16 text-right">
-              {remaining.toFixed(0)} ml
+              {remaining.toFixed(0)} {resinUnitLabel(row.original.unit)}
             </span>
           </div>
         );

@@ -60,4 +60,50 @@ describe("resin actions", () => {
     expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({ itemType: "RESIN", resinId: "r1", unit: "ml", amount: 40, userId: "user-1" });
     expect(prismaMock.resin.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { usedML: { increment: 40 } } });
   });
+
+  it("stores the unit, opened and expiry dates and batch", async () => {
+    signedIn("user-1");
+    prismaMock.resin.create.mockResolvedValue({ id: "r1" });
+    await createResin({ ...valid, unit: "G", openedAt: "2026-11-01", expiresAt: "2027-05-01", batch: "B-42" });
+    expect(prismaMock.resin.create.mock.calls[0][0].data).toMatchObject({
+      unit: "G",
+      openedAt: new Date("2026-11-01"),
+      expiresAt: new Date("2027-05-01"),
+      batch: "B-42",
+      bottleSize: 1000,
+    });
+  });
+
+  it("defaults to ML and stores empty dates and batch as null", async () => {
+    signedIn("user-1");
+    prismaMock.resin.create.mockResolvedValue({ id: "r1" });
+    await createResin({ ...valid, openedAt: "", expiresAt: "", batch: "" });
+    expect(prismaMock.resin.create.mock.calls[0][0].data).toMatchObject({ unit: "ML", openedAt: null, expiresAt: null, batch: null });
+  });
+
+  it("rejects an unknown unit, a malformed date and an over-long batch", async () => {
+    signedIn("user-1");
+    expect(await createResin({ ...valid, unit: "L" })).toEqual({ success: false, error: "Validation failed" });
+    expect(await createResin({ ...valid, expiresAt: "next week" })).toEqual({ success: false, error: "Validation failed" });
+    expect(await createResin({ ...valid, batch: "x".repeat(65) })).toEqual({ success: false, error: "Validation failed" });
+    expect(prismaMock.resin.create).not.toHaveBeenCalled();
+  });
+
+  it("updates the unit fields on the session user's resin", async () => {
+    signedIn("user-1");
+    prismaMock.resin.findFirst.mockResolvedValue({ id: "r1" });
+    await updateResin("r1", { ...valid, unit: "G", expiresAt: "2027-05-01" });
+    expect(prismaMock.resin.update.mock.calls[0][0]).toMatchObject({
+      where: { id: "r1" },
+      data: { unit: "G", expiresAt: new Date("2027-05-01"), openedAt: null, batch: null },
+    });
+  });
+
+  it("logs usage in g for a gram resin, with the amount unchanged (no conversion)", async () => {
+    signedIn("user-1");
+    prismaMock.resin.findFirst.mockResolvedValue({ id: "r1", unit: "G" });
+    expect(await logResinUsage("r1", { amount: 40 })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({ itemType: "RESIN", resinId: "r1", unit: "g", amount: 40 });
+    expect(prismaMock.resin.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { usedML: { increment: 40 } } });
+  });
 });
