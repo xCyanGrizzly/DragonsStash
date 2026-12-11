@@ -58,6 +58,14 @@ describe("applyFilamentImport", () => {
       emptySpoolWeightG: 186,
       diameterMm: 1.75,
       status: "ACTIVE",
+      colourComputedFrom: "#3D3E3D",
+      colourFamily: "grey",
+      lightnessBand: "dark",
+      oklabL: expect.closeTo(0.362532, 4),
+      oklabA: expect.closeTo(-0.001782, 4),
+      oklabB: expect.closeTo(0.001223, 4),
+      oklchC: expect.closeTo(0.002161, 4),
+      oklchH: expect.closeTo(145.530794, 4),
     });
     expect(JSON.stringify(tx.catalogueProduct.create.mock.calls)).not.toMatch(/price|cost/i);
     expect(JSON.stringify(tx.sourceRecord.create.mock.calls)).not.toMatch(/price|cost/i);
@@ -82,7 +90,10 @@ describe("applyFilamentImport", () => {
     expect(update).toMatchObject({ where: { sourceId_externalId: { sourceId: "src-ofd", externalId: spool.externalId } } });
     expect(JSON.stringify(tx.sourceRecord.update.mock.calls)).not.toMatch(/price|cost/i);
     expect(tx.productVariant.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "var-1" }, data: expect.objectContaining({ netWeightG: 1000, status: "ACTIVE" }) }),
+      expect.objectContaining({
+        where: { id: "var-1" },
+        data: expect.objectContaining({ netWeightG: 1000, status: "ACTIVE", colourComputedFrom: "#3D3E3D", colourFamily: "grey" }),
+      }),
     );
   });
 

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { type ApplyCounts, countsOf, markMissing, recordCreated, recordUpdated, statusOf, touchUnchanged } from "../source-records.js";
 import type { ImportPlan } from "../plan.js";
 import type { NormalisedSpool, Rename } from "./normalise.js";
+import { computeVariantColour } from "../colour.js";
 
 function variantData(s: NormalisedSpool) {
   return {
@@ -13,6 +14,7 @@ function variantData(s: NormalisedSpool) {
     emptySpoolWeightG: s.emptySpoolWeightG,
     diameterMm: s.diameterMm,
     status: statusOf(s),
+    ...computeVariantColour(s.colorHex),
   };
 }
 

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // vi.mock factories are hoisted above imports; shared mocks must come from vi.hoisted.
-const { db, tryAcquireLock, releaseLock } = vi.hoisted(() => ({
+const { db, tryAcquireLock, releaseLock, fillVariantColours } = vi.hoisted(() => ({
+  fillVariantColours: vi.fn(),
   db: {
     catalogueSource: { upsert: vi.fn() },
     catalogueSyncRun: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -13,6 +14,7 @@ const { db, tryAcquireLock, releaseLock } = vi.hoisted(() => ({
 }));
 vi.mock("../db/client.js", () => ({ db, pool: {} }));
 vi.mock("../db/locks.js", () => ({ tryAcquireLock, releaseLock }));
+vi.mock("./colour-fill.js", () => ({ fillVariantColours }));
 
 import { runPaintdexSync, runOfdSync, markStaleCatalogueRunsFailed } from "./run.js";
 import { normaliseOfdSpool } from "./ofd/normalise.js";
@@ -24,6 +26,10 @@ const snapshot = { ref: "a".repeat(40), paints: [paint], ranges: [], errors: [] 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks keeps implementations; the fill-order test below gives releaseLock one.
+  releaseLock.mockReset();
+  fillVariantColours.mockReset();
+  fillVariantColours.mockResolvedValue(0);
   db.catalogueSource.upsert.mockResolvedValue({ id: "src-1" });
   db.catalogueSyncRun.create.mockResolvedValue({ id: "run-1" });
   db.sourceRecord.findMany.mockResolvedValue([]);
@@ -78,6 +84,37 @@ describe("runPaintdexSync", () => {
     const applyRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:apply");
     const sourceRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:paintdex");
     expect(applyRelease).toBeLessThan(sourceRelease);
+  });
+
+  it("fills variant colours after the apply transaction, before the apply lock is released", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    const order: string[] = [];
+    db.$transaction.mockImplementation(async () => {
+      order.push("transaction");
+      return { created: 1, updated: 0, unchanged: 0, unlisted: 0 };
+    });
+    fillVariantColours.mockImplementation(async () => {
+      order.push("fill");
+      return 3;
+    });
+    releaseLock.mockImplementation(async (key: string) => {
+      order.push(`release ${key}`);
+    });
+    const res = await runPaintdexSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => snapshot });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(order).toEqual(["transaction", "fill", "release catalogue:apply", "release catalogue:paintdex"]);
+  });
+
+  it("does not fill on a dry run, and a failed fill does not fail the run", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    await runPaintdexSync({ trigger: "manual", dryRun: true }, { fetchSnapshot: async () => snapshot });
+    expect(fillVariantColours).not.toHaveBeenCalled();
+
+    db.$transaction.mockResolvedValue({ created: 1, updated: 0, unchanged: 0, unlisted: 0 });
+    fillVariantColours.mockRejectedValueOnce(new Error("deadlock"));
+    const res = await runPaintdexSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => snapshot });
+    expect(res.status).toBe("SUCCEEDED");
+    expect(db.catalogueSyncRun.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SUCCEEDED" }) }));
   });
 });
 

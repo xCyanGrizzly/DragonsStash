@@ -11,6 +11,7 @@ import { fetchOfdSnapshot, type OfdSnapshot } from "./ofd/fetch.js";
 import { applyRenames, normaliseOfdSpool, resolveMoves } from "./ofd/normalise.js";
 import { applyFilamentImport } from "./ofd/apply.js";
 import type { CatalogueSourceKey } from "./payload.js";
+import { fillVariantColours } from "./colour-fill.js";
 
 const log = childLogger("catalogue");
 
@@ -29,7 +30,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /** Waits for the shared apply lock, runs `fn`, then always releases it. */
-async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
+export async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
   const deadline = Date.now() + APPLY_LOCK_MAX_WAIT_MS;
   while (!(await tryAcquireLock(APPLY_LOCK_KEY))) {
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for the ${APPLY_LOCK_KEY} lock`);
@@ -43,6 +44,16 @@ async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
     } catch (err) {
       log.error({ err }, "Could not release catalogue apply lock");
     }
+  }
+}
+
+/** Post-sync colour fill. A failure is logged, never fails the run: the next sync retries it. */
+async function fillColours(label: string): Promise<void> {
+  try {
+    const filled = await fillVariantColours();
+    if (filled > 0) log.info({ filled }, `${label}: filled variant colours`);
+  } catch (err) {
+    log.error({ err }, `${label}: variant colour fill failed; it will retry after the next sync`);
   }
 }
 
@@ -120,10 +131,13 @@ export async function runSourceSync(def: SyncDefinition, opts: { trigger: SyncTr
     const prepared = await def.prepare(source.id);
     let counts = prepared.counts;
     if (!opts.dryRun) {
-      const now = new Date();
-      counts = await withApplyLock(() =>
-        db.$transaction((tx) => prepared.apply(tx, now), { timeout: def.timeoutMs, maxWait: 30_000 }),
-      );
+      counts = await withApplyLock(async () => {
+        // Stamped after the lock is acquired: a run that waited still records when it really applied.
+        const now = new Date();
+        const applied = await db.$transaction((tx) => prepared.apply(tx, now), { timeout: def.timeoutMs, maxWait: 30_000 });
+        await fillColours(def.label);
+        return applied;
+      });
     }
 
     await db.catalogueSyncRun.update({

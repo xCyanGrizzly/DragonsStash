@@ -1096,6 +1096,16 @@ model ProductVariant {
   diameterMm        Float?
   emptySpoolWeightG Float?
   status            CatalogueStatus @default(ACTIVE)
+  /// OKLab / OKLCh of colorHex, written only by the worker. Null when the hex is missing or invalid.
+  oklabL             Float?
+  oklabA             Float?
+  oklabB             Float?
+  oklchC             Float?
+  oklchH             Float?
+  colourFamily       String?        @db.VarChar(16)
+  lightnessBand      String?        @db.VarChar(8)
+  /// The colorHex the values above came from. Differs from colorHex → the worker recomputes.
+  colourComputedFrom String?        @db.VarChar(7)
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -1107,6 +1117,7 @@ model ProductVariant {
 
   @@index([productId])
   @@index([gtin])
+  @@index([colourFamily, lightnessBand])
   @@map("product_variants")
 }
 

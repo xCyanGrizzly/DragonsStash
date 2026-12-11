@@ -3,6 +3,7 @@ import type { ImportPlan } from "./plan.js";
 import type { NormalisedPaint } from "./normalise.js";
 import type { PaintdexRange } from "./paintdex/schema.js";
 import { slugify } from "./normalise.js";
+import { computeVariantColour } from "./colour.js";
 import { type ApplyCounts, countsOf, markMissing, recordCreated, recordUpdated, statusOf, touchUnchanged } from "./source-records.js";
 
 /** Upsert brands and ranges; returns lookups keyed by brand slug and `${brandSlug}|${rangeSlug}`. */
@@ -58,7 +59,7 @@ export async function applyPaintImport(
         status: statusOf(p),
         paintType: p.paintType,
         metallic: p.metallic,
-        variants: { create: { code: p.code, colorHex: p.colorHex, status: statusOf(p) } },
+        variants: { create: { code: p.code, colorHex: p.colorHex, status: statusOf(p), ...computeVariantColour(p.colorHex) } },
       },
       include: { variants: { select: { id: true } } },
     });
@@ -69,7 +70,7 @@ export async function applyPaintImport(
     const { variantId, productId } = await recordUpdated(tx, sourceId, p, now);
     await tx.productVariant.update({
       where: { id: variantId },
-      data: { code: p.code, colorHex: p.colorHex, status: statusOf(p) },
+      data: { code: p.code, colorHex: p.colorHex, status: statusOf(p), ...computeVariantColour(p.colorHex) },
     });
     await tx.catalogueProduct.update({
       where: { id: productId },

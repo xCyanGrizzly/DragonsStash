@@ -1,7 +1,23 @@
-/** Manual run: `DATABASE_URL=… npx tsx src/catalogue/cli.ts [--source=paintdex|ofd] [--dry-run]` */
-import { runCatalogueSync } from "./run.js";
+/**
+ * Manual run: `DATABASE_URL=… npx tsx src/catalogue/cli.ts [--source=paintdex|ofd] [--dry-run]`
+ * Colour fill only (no network): `DATABASE_URL=… npx tsx src/catalogue/cli.ts --fill-colours`
+ */
+import { runCatalogueSync, withApplyLock } from "./run.js";
+import { fillVariantColours } from "./colour-fill.js";
 import { CATALOGUE_SOURCE_KEYS, isCatalogueSourceKey } from "./payload.js";
 import { db, pool } from "../db/client.js";
+
+async function shutdown(code: number): Promise<never> {
+  await db.$disconnect();
+  await pool.end();
+  process.exit(code);
+}
+
+if (process.argv.includes("--fill-colours")) {
+  const filled = await withApplyLock(() => fillVariantColours());
+  console.log(JSON.stringify({ filled }));
+  await shutdown(0);
+}
 
 const dryRun = process.argv.includes("--dry-run");
 const sourceArg = process.argv.find((a) => a.startsWith("--source="))?.slice("--source=".length) ?? "paintdex";
@@ -11,6 +27,4 @@ if (!isCatalogueSourceKey(sourceArg)) {
 }
 const result = await runCatalogueSync(sourceArg, { trigger: "manual", dryRun });
 console.log(JSON.stringify(result));
-await db.$disconnect();
-await pool.end();
-process.exit(result.status === "FAILED" ? 1 : 0);
+await shutdown(result.status === "FAILED" ? 1 : 0);
