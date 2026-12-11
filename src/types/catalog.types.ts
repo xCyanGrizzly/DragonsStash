@@ -28,6 +28,21 @@ export interface CatalogItem {
   status?: "ACTIVE" | "DISCONTINUED" | "UNLISTED";
   /** From the bundled legacy list; cannot be linked. */
   legacy?: boolean;
+  /** Filament colours only: every listed spool size. The picker asks for one when there are several. */
+  sizes?: CatalogSize[];
+}
+
+/** One spool size of a filament colour (one OFD product and its variant). */
+export interface CatalogSize {
+  variantId: string;
+  label: string | null;
+  /** Net filament weight in g. */
+  weight?: number;
+  diameter?: number;
+  emptySpoolWeight?: number;
+  productCode?: string;
+  owned: number;
+  status: "ACTIVE" | "DISCONTINUED";
 }
 
 export interface CatalogBrand {

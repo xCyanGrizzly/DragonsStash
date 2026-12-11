@@ -122,47 +122,94 @@ describe("searchCataloguePaints", () => {
 });
 
 describe("searchCatalogueFilaments", () => {
-  const spool = {
-    id: "p1", name: "Galaxy Black", status: "ACTIVE", material: "PA11-CF",
-    brand: { name: "Prusament" }, range: { name: "Prusament PA11 CF" },
-    variants: [{ id: "v1", label: "1 kg · 1.75 mm", code: "PRM-1", colorHex: "#1A1A1A", netWeightG: 1000, diameterMm: 1.75, emptySpoolWeightG: 193 }],
-  };
+  function spool(id: string, name: string, variant: Record<string, unknown>) {
+    return {
+      id, name, status: "ACTIVE", material: "PA11-CF", rangeId: "r1",
+      brand: { name: "Prusament" }, range: { name: "Prusament PA11 CF" },
+      variants: [{ code: null, colorHex: "#1A1A1A", diameterMm: 1.75, emptySpoolWeightG: 193, status: "ACTIVE", ...variant }],
+    };
+  }
+  const kg = spool("p1", "Galaxy Black", { id: "v1", label: "1 kg · 1.75 mm", code: "PRM-1", netWeightG: 1000 });
+  const twoKg = spool("p2", "Galaxy Black", { id: "v2", label: "2 kg · 1.75 mm", netWeightG: 2000 });
+  const halfKg = spool("p3", "Galaxy Black", { id: "v3", label: "0.5 kg · 1.75 mm", netWeightG: 500 });
+  const jet = spool("p4", "Jet Black", { id: "v4", label: "1 kg · 1.75 mm", netWeightG: 1000 });
+  const rowOf = (p: { rangeId: string; name: string }) => ({ rangeId: p.rangeId, name: p.name });
 
-  function mockCatalogue(products: unknown[]) {
-    prismaMock.catalogueProduct.findMany.mockResolvedValue(products);
-    prismaMock.catalogueProduct.count.mockResolvedValue(products.length);
-    prismaMock.catalogueProduct.groupBy.mockResolvedValue(products.length ? [{ brandId: "b1", _count: { _all: products.length } }] : []);
-    prismaMock.catalogueBrand.findMany.mockResolvedValue(products.length ? [{ id: "b1", name: "Prusament" }] : []);
+  /** `window` answers the colour-window query, `products` the size query; colour groups follow the window. */
+  function mockCatalogue(window: { rangeId: string; name: string }[], products: unknown[]) {
+    prismaMock.catalogueProduct.findMany.mockImplementation((args: { select: { variants?: unknown } }) =>
+      Promise.resolve(args.select.variants ? products : window),
+    );
+    const groups = [...new Set(window.map((w) => w.name))].map((name) => ({ brandId: "b1", rangeId: "r1", name }));
+    prismaMock.catalogueProduct.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(args.by.includes("brandId") ? groups : groups.map(({ rangeId, name }) => ({ rangeId, name }))),
+    );
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([{ id: "b1", name: "Prusament" }]);
     prismaMock.filament.groupBy.mockResolvedValue([]);
   }
+  const filteredGroupBy = () => prismaMock.catalogueProduct.groupBy.mock.calls.find((c) => !c[0].by.includes("brandId"))?.[0];
 
   it("returns an empty result, not null, before the first OFD sync", async () => {
-    mockCatalogue([]);
+    mockCatalogue([], []);
     expect(await searchCatalogueFilaments("user-1", {})).toEqual({ items: [], brands: [], total: 0 });
-    expect(prismaMock.catalogueProduct.findMany.mock.calls[0][0].where).toMatchObject({ kind: "FILAMENT", status: { not: "UNLISTED" } });
+    expect(prismaMock.catalogueProduct.findMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[0][0].where).toEqual({ kind: "FILAMENT", status: { not: "UNLISTED" } });
   });
 
-  it("maps a spool to a linkable item with size data and an owned count, and no price", async () => {
-    mockCatalogue([spool]);
+  it("returns one row per colour with its sizes by weight, summed ownership and no price", async () => {
+    mockCatalogue([kg, twoKg, halfKg].map(rowOf), [twoKg, kg, halfKg]);
     prismaMock.filament.groupBy.mockResolvedValue([{ catalogueVariantId: "v1", _count: { _all: 2 } }]);
     const res = await searchCatalogueFilaments("user-1", {});
     expect(res.items).toEqual([{
-      id: "v1", variantId: "v1",
-      name: "Prusament PA11 CF Galaxy Black (1 kg · 1.75 mm)",
-      brand: "Prusament", type: "filament", color: "Galaxy Black", colorHex: "#1A1A1A",
-      material: "Nylon", line: "Prusament PA11 CF",
-      weight: 1000, diameter: 1.75, emptySpoolWeight: 193,
-      productCode: "PRM-1", status: "ACTIVE", owned: 2,
+      id: "v3", name: "Prusament PA11 CF Galaxy Black", brand: "Prusament", type: "filament",
+      color: "Galaxy Black", colorHex: "#1A1A1A", material: "Nylon", line: "Prusament PA11 CF",
+      status: "ACTIVE", owned: 2,
+      sizes: [
+        { variantId: "v3", label: "0.5 kg · 1.75 mm", weight: 500, diameter: 1.75, emptySpoolWeight: 193, owned: 0, status: "ACTIVE" },
+        { variantId: "v1", label: "1 kg · 1.75 mm", weight: 1000, diameter: 1.75, emptySpoolWeight: 193, productCode: "PRM-1", owned: 2, status: "ACTIVE" },
+        { variantId: "v2", label: "2 kg · 1.75 mm", weight: 2000, diameter: 1.75, emptySpoolWeight: 193, owned: 0, status: "ACTIVE" },
+      ],
     }]);
     expect(res.brands).toEqual([{ id: "b1", name: "Prusament", type: "filament", itemCount: 1 }]);
     expect(res.total).toBe(1);
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[1][0].where).toEqual({
+      kind: "FILAMENT", status: { not: "UNLISTED" }, OR: [{ rangeId: "r1", name: "Galaxy Black" }],
+    });
     expect(prismaMock.filament.groupBy.mock.calls[0][0].where).toEqual({
-      userId: "user-1", archived: false, catalogueVariantId: { in: ["v1"] },
+      userId: "user-1", archived: false, catalogueVariantId: { in: ["v2", "v1", "v3"] },
     });
   });
 
+  it("stops at the colour limit but loads every size of the last colour", async () => {
+    mockCatalogue([kg, twoKg, jet].map(rowOf), [kg, twoKg]);
+    const res = await searchCatalogueFilaments("user-1", { limit: 1 });
+    const windowArgs = prismaMock.catalogueProduct.findMany.mock.calls[0][0];
+    expect(windowArgs.take).toBe(4);
+    expect(windowArgs.select).toEqual({ rangeId: true, name: true });
+    expect(prismaMock.catalogueProduct.findMany.mock.calls[1][0].where.OR).toEqual([{ rangeId: "r1", name: "Galaxy Black" }]);
+    expect(res.items.map((i) => i.sizes?.map((s) => s.variantId))).toEqual([["v1", "v2"]]);
+    expect(res.total).toBe(2);
+    expect(filteredGroupBy()).toBeUndefined();
+  });
+
+  it("counts filtered colours, and marks a colour discontinued only when every size is", async () => {
+    mockCatalogue([kg, twoKg, jet].map(rowOf), [{ ...kg, status: "DISCONTINUED" }, twoKg, { ...jet, status: "DISCONTINUED" }]);
+    prismaMock.catalogueProduct.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(args.by.includes("brandId")
+        ? ["A", "B", "C", "D", "E"].map((name) => ({ brandId: "b1", rangeId: "r1", name }))
+        : [{ rangeId: "r1", name: "Galaxy Black" }, { rangeId: "r1", name: "Jet Black" }]),
+    );
+    const res = await searchCatalogueFilaments("user-1", { brand: "prusament" });
+    expect(res.items.map((i) => [i.color, i.status])).toEqual([["Galaxy Black", "ACTIVE"], ["Jet Black", "DISCONTINUED"]]);
+    expect(res.items[0].sizes?.map((s) => s.status)).toEqual(["DISCONTINUED", "ACTIVE"]);
+    expect(res.total).toBe(2);
+    expect(res.brands[0].itemCount).toBe(5);
+    expect(filteredGroupBy()?.where).toEqual(prismaMock.catalogueProduct.findMany.mock.calls[0][0].where);
+    expect(filteredGroupBy()?.where.brand).toEqual({ name: { equals: "prusament", mode: "insensitive" } });
+  });
+
   it("requires every search word (2+ chars, max 5) to match a name, material, brand, range or listed code/GTIN", async () => {
-    mockCatalogue([]);
+    mockCatalogue([], []);
     await searchCatalogueFilaments("user-1", { search: "prusament  galaxy x" });
     const where = prismaMock.catalogueProduct.findMany.mock.calls[0][0].where;
     expect(where.AND).toHaveLength(2);
@@ -170,7 +217,7 @@ describe("searchCatalogueFilaments", () => {
     expect(where.AND[1].OR).toContainEqual({
       variants: { some: { status: { not: "UNLISTED" }, OR: [{ code: { contains: "galaxy", mode: "insensitive" } }, { gtin: "galaxy" }] } },
     });
-    expect(prismaMock.catalogueProduct.count.mock.calls[0][0]).toEqual({ where });
+    expect(filteredGroupBy()).toEqual({ by: ["rangeId", "name"], where });
   });
 });
 

@@ -12,9 +12,10 @@ import {
 } from "@/components/ui/command";
 import { Badge } from "@/components/ui/badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { OFD_ATTRIBUTION, PAINTDEX_ATTRIBUTION } from "@/lib/catalogue/attribution";
 import { catalogCountLabel, CATALOG_DISPLAY_LIMIT } from "@/lib/catalogue/count-label";
+import { directSelection, itemForSize, needsSizeStep } from "@/lib/catalogue/filament-sizes";
 
 interface CatalogBrowserProps {
   type: CatalogItemType;
@@ -46,6 +47,8 @@ export function CatalogBrowser({
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [hasFetched, setHasFetched] = useState(false);
+  /** The filament colour whose spool size is being picked, or null for the colour list. */
+  const [sizeFor, setSizeFor] = useState<CatalogItem | null>(null);
 
   // Fetch catalog data when dialog opens
   const fetchData = useCallback(
@@ -84,6 +87,7 @@ export function CatalogBrowser({
       setHasFetched(false);
       setActiveBrand(null);
       setSearch("");
+      setSizeFor(null);
     }
   }, [open, hasFetched, fetchData]);
 
@@ -94,7 +98,12 @@ export function CatalogBrowser({
   }, [activeBrand, open, hasFetched, fetchData]);
 
   function handleSelect(item: CatalogItem) {
-    onSelect(item);
+    const selected = directSelection(item);
+    if (!selected) {
+      setSizeFor(item);
+      return;
+    }
+    onSelect(selected);
     onOpenChange(false);
   }
 
@@ -115,6 +124,15 @@ export function CatalogBrowser({
     return null;
   }
 
+  /** cmdk filters rows by this text, so a size row reuses its colour's text to stay visible. */
+  function searchValue(item: CatalogItem): string {
+    return `${item.name} ${item.brand} ${item.color ?? ""} ${getSubLabel(item) ?? ""} ${item.id}`;
+  }
+
+  const rows = sizeFor
+    ? (sizeFor.sizes ?? []).map((size) => itemForSize(sizeFor, size))
+    : items.slice(0, CATALOG_DISPLAY_LIMIT);
+
   return (
     <CommandDialog
       open={open}
@@ -125,11 +143,14 @@ export function CatalogBrowser({
       <CommandInput
         placeholder={`Search ${TYPE_LABELS[type].toLowerCase()}...`}
         value={search}
-        onValueChange={setSearch}
+        onValueChange={(value) => {
+          setSearch(value);
+          setSizeFor(null);
+        }}
       />
 
       {/* Brand filter chips */}
-      {brands.length > 1 && (
+      {!sizeFor && brands.length > 1 && (
         <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto border-b px-3 py-2">
           <Badge
             variant={activeBrand === null ? "default" : "outline"}
@@ -162,18 +183,33 @@ export function CatalogBrowser({
           </div>
         )}
 
-        {!loading && items.length === 0 && (
+        {!loading && rows.length === 0 && (
           <CommandEmpty>No products found.</CommandEmpty>
         )}
 
-        {!loading && items.length > 0 && (
-          <CommandGroup heading={catalogCountLabel(Math.min(items.length, CATALOG_DISPLAY_LIMIT), total)}>
-            {items.slice(0, CATALOG_DISPLAY_LIMIT).map((item) => {
+        {!loading && sizeFor && (
+          <CommandGroup heading="Pick a spool size">
+            <CommandItem
+              value={`${searchValue(sizeFor)} back`}
+              onSelect={() => setSizeFor(null)}
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to colours
+            </CommandItem>
+          </CommandGroup>
+        )}
+
+        {!loading && rows.length > 0 && (
+          <CommandGroup
+            heading={sizeFor ? `${sizeFor.brand} — ${sizeFor.name}` : catalogCountLabel(Math.min(items.length, CATALOG_DISPLAY_LIMIT), total)}
+          >
+            {rows.map((item) => {
               const sub = getSubLabel(item);
               return (
                 <CommandItem
                   key={item.id}
-                  value={`${item.name} ${item.brand} ${item.color ?? ""} ${sub ?? ""}`}
+                  value={sizeFor ? `${searchValue(sizeFor)} ${item.id}` : searchValue(item)}
                   onSelect={() => handleSelect(item)}
                   className="flex items-center gap-3 py-2"
                 >
@@ -202,6 +238,10 @@ export function CatalogBrowser({
                     <Badge variant="secondary" className="shrink-0 text-xs">
                       {sub}
                     </Badge>
+                  )}
+
+                  {needsSizeStep(item) && (
+                    <Badge variant="outline" className="shrink-0 text-xs">{item.sizes?.length} sizes</Badge>
                   )}
 
                   {item.owned != null && item.owned > 0 && (

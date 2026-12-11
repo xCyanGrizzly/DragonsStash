@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { directSelection, itemForSize, needsSizeStep } from "@/lib/catalogue/filament-sizes";
 import type { CatalogItem, CatalogItemType } from "@/types/catalog.types";
 
 const API_PATHS: Record<CatalogItemType, string> = {
@@ -31,7 +33,8 @@ interface AutocompleteInputProps {
  * A text input with catalog autocomplete suggestions.
  * When the user types ≥ 2 chars, it searches the catalog API and shows
  * a dropdown of matching products. Selecting one calls onSelectItem
- * to auto-fill the entire form.
+ * to auto-fill the entire form. A filament colour with several spool
+ * sizes first switches the dropdown to its sizes.
  */
 export function AutocompleteInput({
   type,
@@ -42,15 +45,19 @@ export function AutocompleteInput({
   className,
 }: AutocompleteInputProps) {
   const [suggestions, setSuggestions] = useState<CatalogItem[]>([]);
+  const [sizeFor, setSizeFor] = useState<CatalogItem | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const suppressRef = useRef(false);
 
+  const options = sizeFor ? (sizeFor.sizes ?? []).map((size) => itemForSize(sizeFor, size)) : suggestions;
+
   // Fetch suggestions when value changes (debounced)
   const fetchSuggestions = useCallback(
     async (query: string) => {
+      setSizeFor(null);
       if (query.length < 2) {
         setSuggestions([]);
         setIsOpen(false);
@@ -99,27 +106,40 @@ export function AutocompleteInput({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  function backToColours() {
+    setSizeFor(null);
+    setActiveIndex(-1);
+  }
+
   function handleSelect(item: CatalogItem) {
+    const selected = directSelection(item);
+    if (!selected) {
+      setSizeFor(item);
+      setActiveIndex(-1);
+      return;
+    }
     suppressRef.current = true;
-    onSelectItem(item);
+    onSelectItem(selected);
     setIsOpen(false);
     setSuggestions([]);
+    setSizeFor(null);
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (!isOpen || suggestions.length === 0) return;
+    if (!isOpen || options.length === 0) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % suggestions.length);
+      setActiveIndex((prev) => (prev + 1) % options.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+      setActiveIndex((prev) => (prev - 1 + options.length) % options.length);
     } else if (e.key === "Enter" && activeIndex >= 0) {
       e.preventDefault();
-      handleSelect(suggestions[activeIndex]);
+      handleSelect(options[activeIndex]);
     } else if (e.key === "Escape") {
-      setIsOpen(false);
+      if (sizeFor) backToColours();
+      else setIsOpen(false);
     }
   }
 
@@ -137,17 +157,30 @@ export function AutocompleteInput({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         onFocus={() => {
-          if (suggestions.length > 0) setIsOpen(true);
+          if (options.length > 0) setIsOpen(true);
         }}
         placeholder={placeholder}
         className={className}
         autoComplete="off"
       />
 
-      {isOpen && suggestions.length > 0 && (
+      {isOpen && options.length > 0 && (
         <div className="absolute top-full left-0 z-50 mt-1 w-full rounded-md border bg-popover shadow-md">
+          {sizeFor && (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 border-b px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                backToColours();
+              }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{sizeFor.name}: pick a spool size</span>
+            </button>
+          )}
           <div className="max-h-[240px] overflow-y-auto py-1">
-            {suggestions.map((item, idx) => {
+            {options.map((item, idx) => {
               const sub = getSubLabel(item);
               return (
                 <button
@@ -171,6 +204,12 @@ export function AutocompleteInput({
 
                   <span className="min-w-0 flex-1 truncate">{item.name}</span>
 
+                  {needsSizeStep(item) && (
+                    <Badge variant="outline" className="shrink-0 text-[10px] px-1 py-0">
+                      {item.sizes?.length} sizes
+                    </Badge>
+                  )}
+
                   {sub && (
                     <Badge variant="secondary" className="shrink-0 text-[10px] px-1 py-0">
                       {sub}
@@ -187,7 +226,7 @@ export function AutocompleteInput({
             })}
           </div>
           <div className="border-t px-3 py-1 text-[10px] text-muted-foreground">
-            Select to auto-fill form
+            {sizeFor ? "Select a size to auto-fill form" : "Select to auto-fill form"}
           </div>
         </div>
       )}

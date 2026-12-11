@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import type { CatalogBrand, CatalogItem } from "@/types/catalog.types";
+import type { CatalogBrand, CatalogItem, CatalogSize } from "@/types/catalog.types";
 import { paintTypeToFinish } from "@/lib/catalogue/paint-type";
 import { toAppMaterial } from "@/lib/catalogue/ofd-material";
 import { suggestPaintMatches, type PaintMatchSuggestion } from "@/lib/catalogue/match";
@@ -28,22 +28,27 @@ export async function resolveCatalogueVariantId(
   return { ok: true, id: v.id };
 }
 
-/** Per-brand item counts for one catalogue kind, used for the browser's brand filter chips. */
+/** Brand filter chips from per-brand item counts. */
+async function brandChips(counts: Map<string, number>, type: "paint" | "filament"): Promise<CatalogBrand[]> {
+  if (counts.size === 0) return [];
+  const brandRows = await prisma.catalogueBrand.findMany({
+    where: { id: { in: [...counts.keys()] } },
+    select: { id: true, name: true },
+  });
+  const brandName = new Map(brandRows.map((b) => [b.id, b.name]));
+  return [...counts]
+    .map(([id, itemCount]) => ({ id, name: brandName.get(id) ?? "?", type, itemCount }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Per-brand product counts for one catalogue kind, used for the browser's brand filter chips. */
 async function catalogueBrandSummary(kind: "PAINT" | "FILAMENT", type: "paint" | "filament"): Promise<CatalogBrand[]> {
   const brandCounts = await prisma.catalogueProduct.groupBy({
     by: ["brandId"],
     where: { kind, status: { not: "UNLISTED" } },
     _count: { _all: true },
   });
-
-  const brandRows = await prisma.catalogueBrand.findMany({
-    where: { id: { in: brandCounts.map((b) => b.brandId) } },
-    select: { id: true, name: true },
-  });
-  const brandName = new Map(brandRows.map((b) => [b.id, b.name]));
-  return brandCounts
-    .map((b) => ({ id: b.brandId, name: brandName.get(b.brandId) ?? "?", type, itemCount: b._count._all }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return brandChips(new Map(brandCounts.map((b) => [b.brandId, b._count._all])), type);
 }
 
 interface VariantOwnerDelegate {
@@ -130,11 +135,28 @@ export async function searchCataloguePaints(
  * Filament catalogue (Open Filament Database import). One product per spool size, so the
  * item name carries the variant label. Empty until the first OFD sync; there is no fallback list.
  */
+/** A filament colour: OFD lists every spool size as its own product, so a colour is (line, product name). */
+const colourKey = (rangeId: string | null, name: string) => JSON.stringify([rangeId, name]);
+
+function bySpoolSize(a: CatalogSize, b: CatalogSize): number {
+  return (
+    (a.weight ?? Infinity) - (b.weight ?? Infinity) ||
+    (a.diameter ?? Infinity) - (b.diameter ?? Infinity) ||
+    (a.label ?? "").localeCompare(b.label ?? "")
+  );
+}
+
+/**
+ * Filament browser, colour first: one item per colour, with every listed spool size in `sizes`.
+ * Pages over colours: a narrow window query picks the first `limit` colours in display order,
+ * then a second query loads all of their sizes. `total` and the brand chips count colours.
+ */
 export async function searchCatalogueFilaments(
   userId: string,
   opts: { brand?: string; search?: string; limit?: number },
 ): Promise<{ items: CatalogItem[]; brands: CatalogBrand[]; total: number }> {
-  const where: Prisma.CatalogueProductWhereInput = { kind: "FILAMENT", status: { not: "UNLISTED" } };
+  const base: Prisma.CatalogueProductWhereInput = { kind: "FILAMENT", status: { not: "UNLISTED" } };
+  const where: Prisma.CatalogueProductWhereInput = { ...base };
   if (opts.brand) where.brand = { name: { equals: opts.brand, mode: "insensitive" } };
   const words = (opts.search ?? "").trim().split(/\s+/).filter((w) => w.length >= 2).slice(0, 5);
   if (words.length) {
@@ -148,52 +170,86 @@ export async function searchCatalogueFilaments(
       ],
     }));
   }
+  const limit = opts.limit ?? 200;
+  const orderBy: Prisma.CatalogueProductOrderByWithRelationInput[] = [
+    { brand: { name: "asc" } }, { range: { name: "asc" } }, { name: "asc" }, { id: "asc" },
+  ];
 
-  const [products, brands, total] = await Promise.all([
-    prisma.catalogueProduct.findMany({
-      where,
-      orderBy: [{ brand: { name: "asc" } }, { range: { name: "asc" } }, { name: "asc" }],
-      take: opts.limit ?? 200,
-      select: {
-        id: true, name: true, status: true, material: true,
-        brand: { select: { name: true } },
-        range: { select: { name: true } },
-        variants: {
-          where: { status: { not: "UNLISTED" } },
-          orderBy: { id: "asc" },
-          take: 1,
-          select: { id: true, label: true, code: true, colorHex: true, netWeightG: true, diameterMm: true, emptySpoolWeightG: true },
-        },
-      },
-    }),
-    catalogueBrandSummary("FILAMENT", "filament"),
-    prisma.catalogueProduct.count({ where }),
+  // Most colours have one to three sizes, so four rows per colour nearly always fills the window.
+  // When it does not, fewer colours are shown and the count label still reports the true total.
+  const [window, colours, filteredColours] = await Promise.all([
+    prisma.catalogueProduct.findMany({ where, orderBy, take: limit * 4, select: { rangeId: true, name: true } }),
+    prisma.catalogueProduct.groupBy({ by: ["brandId", "rangeId", "name"], where: base }),
+    opts.brand || words.length ? prisma.catalogueProduct.groupBy({ by: ["rangeId", "name"], where }) : null,
   ]);
 
-  const variantIds = products.map((p) => p.variants[0]?.id).filter((id): id is string => !!id);
-  const ownedBy = await ownedCounts(prisma.filament, userId, variantIds);
+  const brandCounts = new Map<string, number>();
+  for (const c of colours) brandCounts.set(c.brandId, (brandCounts.get(c.brandId) ?? 0) + 1);
+  const brands = await brandChips(brandCounts, "filament");
+  const total = (filteredColours ?? colours).length;
 
-  // Inventory widths: Filament.name VARCHAR(128), brand VARCHAR(64), color VARCHAR(64).
-  const items: CatalogItem[] = products.flatMap((p) => {
-    const v = p.variants[0];
-    if (!v) return [];
-    const base = p.range ? `${p.range.name} ${p.name}` : p.name;
+  const picked: { rangeId: string | null; name: string }[] = [];
+  const seen = new Set<string>();
+  for (const row of window) {
+    const key = colourKey(row.rangeId, row.name);
+    if (seen.has(key)) continue;
+    if (picked.length === limit) break;
+    seen.add(key);
+    picked.push(row);
+  }
+  if (picked.length === 0) return { items: [], brands, total };
+
+  const products = await prisma.catalogueProduct.findMany({
+    where: { ...base, OR: picked.map((c) => ({ rangeId: c.rangeId, name: c.name })) },
+    orderBy,
+    select: {
+      name: true, status: true, material: true, rangeId: true,
+      brand: { select: { name: true } },
+      range: { select: { name: true } },
+      variants: {
+        where: { status: { not: "UNLISTED" } },
+        orderBy: { id: "asc" },
+        select: { id: true, label: true, code: true, colorHex: true, netWeightG: true, diameterMm: true, emptySpoolWeightG: true, status: true },
+      },
+    },
+  });
+  const ownedBy = await ownedCounts(prisma.filament, userId, products.flatMap((p) => p.variants.map((v) => v.id)));
+
+  const byColour = new Map<string, typeof products>();
+  for (const p of products) {
+    const key = colourKey(p.rangeId, p.name);
+    byColour.set(key, [...(byColour.get(key) ?? []), p]);
+  }
+
+  // Inventory widths: Filament.brand VARCHAR(64), color VARCHAR(64); itemForSize cuts the name to 128.
+  const items = picked.flatMap((c): CatalogItem[] => {
+    const members = byColour.get(colourKey(c.rangeId, c.name)) ?? [];
+    const sizes = members
+      .flatMap((p) => p.variants.map((v): CatalogSize => ({
+        variantId: v.id,
+        label: v.label,
+        weight: v.netWeightG ?? undefined,
+        diameter: v.diameterMm ?? undefined,
+        emptySpoolWeight: v.emptySpoolWeightG ?? undefined,
+        productCode: v.code ?? undefined,
+        owned: ownedBy.get(v.id) ?? 0,
+        status: p.status === "DISCONTINUED" || v.status === "DISCONTINUED" ? "DISCONTINUED" : "ACTIVE",
+      })))
+      .sort(bySpoolSize);
+    const first = members[0];
+    if (!first || sizes.length === 0) return [];
     return [{
-      id: v.id,
-      variantId: v.id,
-      name: (v.label ? `${base} (${v.label})` : base).slice(0, 128),
-      brand: p.brand.name.slice(0, 64),
-      type: "filament" as const,
-      color: p.name.slice(0, 64),
-      colorHex: v.colorHex ?? undefined,
-      material: toAppMaterial(p.material),
-      line: p.range?.name,
-      weight: v.netWeightG ?? undefined,
-      diameter: v.diameterMm ?? undefined,
-      emptySpoolWeight: v.emptySpoolWeightG ?? undefined,
-      productCode: v.code ?? undefined,
-      status: p.status,
-      owned: ownedBy.get(v.id) ?? 0,
+      id: sizes[0].variantId,
+      name: first.range ? `${first.range.name} ${first.name}` : first.name,
+      brand: first.brand.name.slice(0, 64),
+      type: "filament",
+      color: first.name.slice(0, 64),
+      colorHex: members.flatMap((m) => m.variants).find((v) => v.colorHex)?.colorHex ?? undefined,
+      material: toAppMaterial(first.material),
+      line: first.range?.name,
+      status: sizes.every((s) => s.status === "DISCONTINUED") ? "DISCONTINUED" : "ACTIVE",
+      owned: sizes.reduce((n, s) => n + s.owned, 0),
+      sizes,
     }];
   });
 
