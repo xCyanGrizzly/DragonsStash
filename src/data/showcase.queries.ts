@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { getRangeProgress } from "@/data/range-progress.queries";
-import { hashShareToken, isWellFormedShareToken } from "@/lib/security/share-token";
 import { toShowcaseWishlist } from "@/lib/showcase/wishlist";
 import type { ShowcaseData, ShowcaseDirectoryEntry, ShowcaseSettings } from "@/types/showcase.types";
 
@@ -13,7 +12,7 @@ function displayName(name: string | null): string {
 }
 
 /** Explicit selects AND explicit mapping: nothing outside these columns can reach a viewer. */
-async function loadShowcase(ownerId: string, ownerName: string | null, viewerId: string | null): Promise<ShowcaseData> {
+async function loadShowcase(ownerId: string, ownerName: string | null, viewerId: string): Promise<ShowcaseData> {
   const owned = { userId: ownerId, archived: false };
   const order = [{ brand: "asc" as const }, { name: "asc" as const }];
   const [paints, filaments, resins, supplies, wishlist, ranges] = await Promise.all([
@@ -41,10 +40,9 @@ async function loadShowcase(ownerId: string, ownerName: string | null, viewerId:
         id: true, kind: true, name: true, brand: true, url: true, quantity: true, priority: true,
         catalogueVariant: { select: { colorHex: true } },
         // Read only to compute reserved / reservedByViewer; toShowcaseWishlist never outputs it.
-        // The owner and anonymous share-link visitors (viewerId null or the owner) must NEVER have
-        // reserverId selected — only existence. Only a different logged-in viewer gets reserverId,
-        // to tell them apart from other reservers.
-        reservation: viewerId && viewerId !== ownerId ? { select: { reserverId: true } } : { select: { id: true } },
+        // The owner must NEVER have reserverId selected — only existence. Only a different
+        // logged-in viewer gets reserverId, to tell them apart from other reservers.
+        reservation: viewerId !== ownerId ? { select: { reserverId: true } } : { select: { id: true } },
       },
     }),
     getRangeProgress(ownerId),
@@ -63,15 +61,8 @@ async function loadShowcase(ownerId: string, ownerName: string | null, viewerId:
 }
 
 export async function getShowcaseSettings(userId: string): Promise<ShowcaseSettings> {
-  const row = await prisma.showcase.findUnique({
-    where: { userId },
-    select: { enabled: true, shareTokenHash: true, shareCreatedAt: true },
-  });
-  return {
-    enabled: row?.enabled ?? false,
-    hasShareLink: !!row?.shareTokenHash,
-    shareCreatedAt: row?.shareCreatedAt ?? null,
-  };
+  const row = await prisma.showcase.findUnique({ where: { userId }, select: { enabled: true } });
+  return { enabled: row?.enabled ?? false };
 }
 
 /** In-app view for a logged-in viewer. */
@@ -80,17 +71,6 @@ export async function getShowcaseByUserId(ownerId: string, viewerId: string): Pr
   const row = await prisma.showcase.findFirst({ where: { userId: ownerId, enabled: true }, select: OWNER_SELECT });
   if (!row) return null;
   return loadShowcase(row.user.id, row.user.name, viewerId);
-}
-
-/** Public share link. A malformed token never reaches the database. */
-export async function getShowcaseByToken(token: string): Promise<ShowcaseData | null> {
-  if (!isWellFormedShareToken(token)) return null;
-  const row = await prisma.showcase.findFirst({
-    where: { shareTokenHash: hashShareToken(token), enabled: true },
-    select: OWNER_SELECT,
-  });
-  if (!row) return null;
-  return loadShowcase(row.user.id, row.user.name, null);
 }
 
 export async function getShowcaseDirectory(viewerId: string): Promise<ShowcaseDirectoryEntry[]> {

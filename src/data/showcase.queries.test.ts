@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prismaMock } from "@/test/mocks";
-import { hashShareToken, generateShareToken } from "@/lib/security/share-token";
 
 const { getRangeProgress } = vi.hoisted(() => ({ getRangeProgress: vi.fn() }));
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 vi.mock("@/data/range-progress.queries", () => ({ getRangeProgress }));
 
-import { getShowcaseByToken, getShowcaseByUserId, getShowcaseSettings, getMyReservations } from "./showcase.queries";
+import * as queries from "./showcase.queries";
+import { getShowcaseByUserId, getShowcaseSettings, getMyReservations } from "./showcase.queries";
 
 const FORBIDDEN = ["cost", "purchaseDate", "notes", "note", "vendor", "vendorId", "location", "locationId", "email", "hashedPassword"];
 
@@ -26,28 +26,24 @@ function primeCollection() {
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("getShowcaseByToken", () => {
-  it("never queries the database for a malformed token", async () => {
-    for (const bad of ["", "short", "a".repeat(42) + "!", "../../etc/passwd", "a".repeat(500)]) {
-      expect(await getShowcaseByToken(bad)).toBeNull();
-    }
-    expect(prismaMock.showcase.findFirst).not.toHaveBeenCalled();
+describe("share-link lookups are gone", () => {
+  it("exports no token-based reader", () => {
+    expect(Object.keys(queries)).not.toContain("getShowcaseByToken");
   });
+});
 
-  it("looks the token up by hash on enabled showcases only; revoked or disabled → null", async () => {
-    const token = generateShareToken();
+describe("getShowcaseByUserId", () => {
+  it("returns null unless the owner enabled their showcase", async () => {
     prismaMock.showcase.findFirst.mockResolvedValue(null);
-    expect(await getShowcaseByToken(token)).toBeNull();
-    expect(prismaMock.showcase.findFirst.mock.calls[0][0]).toEqual({
-      where: { shareTokenHash: hashShareToken(token), enabled: true },
-      select: { user: { select: { id: true, name: true } } },
-    });
+    expect(await getShowcaseByUserId("owner-1", "viewer-1")).toBeNull();
+    expect(prismaMock.showcase.findFirst.mock.calls[0][0].where).toEqual({ userId: "owner-1", enabled: true });
+    expect(prismaMock.paint.findMany).not.toHaveBeenCalled();
   });
 
   it("returns the collection without prices, notes, vendors, locations or e-mail", async () => {
     prismaMock.showcase.findFirst.mockResolvedValue({ user: { id: "owner-1", name: "Sam" } });
     primeCollection();
-    const data = await getShowcaseByToken(generateShareToken());
+    const data = await getShowcaseByUserId("owner-1", "viewer-1");
 
     expect(data).not.toBeNull();
     const json = JSON.stringify(data);
@@ -65,17 +61,8 @@ describe("getShowcaseByToken", () => {
   });
 });
 
-describe("getShowcaseByUserId", () => {
-  it("returns null unless the owner enabled their showcase", async () => {
-    prismaMock.showcase.findFirst.mockResolvedValue(null);
-    expect(await getShowcaseByUserId("owner-1", "viewer-1")).toBeNull();
-    expect(prismaMock.showcase.findFirst.mock.calls[0][0].where).toEqual({ userId: "owner-1", enabled: true });
-    expect(prismaMock.paint.findMany).not.toHaveBeenCalled();
-  });
-});
-
 describe("showcase reservations", () => {
-  it("selects only existence (never reserverId) for the owner and for an anonymous share-link visitor; selects reserverId only for another logged-in viewer", async () => {
+  it("selects only existence (never reserverId) for the owner; selects reserverId only for another logged-in viewer", async () => {
     prismaMock.showcase.findFirst.mockResolvedValue({ user: { id: "owner-1", name: "Sam" } });
     primeCollection();
 
@@ -85,7 +72,6 @@ describe("showcase reservations", () => {
     }];
     prismaMock.wishlistItem.findMany
       .mockResolvedValueOnce(reservedRow({ id: "g1" }))
-      .mockResolvedValueOnce(reservedRow({ id: "g1" }))
       .mockResolvedValueOnce(reservedRow({ reserverId: "user-2" }))
       .mockResolvedValueOnce(reservedRow({ reserverId: "user-2" }));
 
@@ -94,20 +80,16 @@ describe("showcase reservations", () => {
     expect(JSON.stringify(asOwner)).not.toContain("user-2");
     expect(prismaMock.wishlistItem.findMany.mock.calls[0][0].select.reservation).toEqual({ select: { id: true } });
 
-    const asVisitor = await getShowcaseByToken(generateShareToken());
-    expect(asVisitor!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: false });
-    expect(prismaMock.wishlistItem.findMany.mock.calls[1][0].select.reservation).toEqual({ select: { id: true } });
-
     const asReserver = await getShowcaseByUserId("owner-1", "user-2");
     expect(asReserver!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: true });
-    expect(prismaMock.wishlistItem.findMany.mock.calls[2][0].select.reservation).toEqual({ select: { reserverId: true } });
+    expect(prismaMock.wishlistItem.findMany.mock.calls[1][0].select.reservation).toEqual({ select: { reserverId: true } });
 
     // A third, different logged-in viewer (neither owner nor reserver) sees the item as
     // reserved-not-by-them, and the actual reserver's identity never reaches them.
     const asThirdViewer = await getShowcaseByUserId("owner-1", "user-3");
     expect(asThirdViewer!.wishlist[0]).toMatchObject({ reserved: true, reservedByViewer: false });
     expect(JSON.stringify(asThirdViewer)).not.toContain("user-2");
-    expect(prismaMock.wishlistItem.findMany.mock.calls[3][0].select.reservation).toEqual({ select: { reserverId: true } });
+    expect(prismaMock.wishlistItem.findMany.mock.calls[2][0].select.reservation).toEqual({ select: { reserverId: true } });
   });
 
   it("lists the viewer's own reservations with the owner's display name only", async () => {
@@ -125,12 +107,11 @@ describe("showcase reservations", () => {
 });
 
 describe("getShowcaseSettings", () => {
-  it("defaults to off with no link, and never returns the hash", async () => {
+  it("defaults to off and selects only the enabled flag", async () => {
     prismaMock.showcase.findUnique.mockResolvedValue(null);
-    expect(await getShowcaseSettings("user-1")).toEqual({ enabled: false, hasShareLink: false, shareCreatedAt: null });
-    prismaMock.showcase.findUnique.mockResolvedValue({ enabled: true, shareTokenHash: "f".repeat(64), shareCreatedAt: new Date(0) });
-    const s = await getShowcaseSettings("user-1");
-    expect(s).toEqual({ enabled: true, hasShareLink: true, shareCreatedAt: new Date(0) });
-    expect(JSON.stringify(s)).not.toContain("f".repeat(64));
+    expect(await getShowcaseSettings("user-1")).toEqual({ enabled: false });
+    prismaMock.showcase.findUnique.mockResolvedValue({ enabled: true });
+    expect(await getShowcaseSettings("user-1")).toEqual({ enabled: true });
+    expect(prismaMock.showcase.findUnique.mock.calls[0][0]).toEqual({ where: { userId: "user-1" }, select: { enabled: true } });
   });
 });

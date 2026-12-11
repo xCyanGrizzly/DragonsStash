@@ -1202,9 +1202,6 @@ model Showcase {
   id             String    @id @default(cuid())
   userId         String    @unique
   enabled        Boolean   @default(false)
-  /// sha256 hex of the share token; the token itself is never stored.
-  shareTokenHash String?   @unique @db.VarChar(64)
-  shareCreatedAt DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

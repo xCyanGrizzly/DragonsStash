@@ -9,19 +9,18 @@ const check = (path: string, loggedIn = false) =>
   } as unknown as AuthorizedArgs);
 
 describe("auth middleware: authorized()", () => {
-  it("lets anonymous visitors open share links", () => {
-    expect(check("/share/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ")).toBe(true);
-    expect(check("/share/anything")).toBe(true);
+  it("has no public share route", () => {
+    expect(check("/share/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ")).toBe(false);
+    expect(check("/share/anything")).toBe(false);
+    expect(check("/share")).toBe(false);
   });
 
-  it("keeps everything else behind the login, including look-alike paths", () => {
+  it("keeps the app behind the login and leaves health and auth endpoints open", () => {
     expect(check("/showcase")).toBe(false);
     expect(check("/showcase/user-1")).toBe(false);
-    expect(check("/share")).toBe(false);
-    expect(check("/share/")).toBe(false);
-    expect(check("/share/abc/def")).toBe(false);
-    expect(check("/sharex/abc")).toBe(false);
     expect(check("/wishlist")).toBe(false);
     expect(check("/wishlist", true)).toBe(true);
+    expect(check("/api/health")).toBe(true);
+    expect(check("/api/auth/session")).toBe(true);
   });
 });

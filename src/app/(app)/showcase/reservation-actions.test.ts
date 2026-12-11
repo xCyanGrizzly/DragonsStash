@@ -11,7 +11,7 @@ import { reserveWishlistItem, cancelReservation } from "./reservation-actions";
 beforeEach(() => vi.clearAllMocks());
 
 describe("reserveWishlistItem", () => {
-  it("requires sign-in (share-link visitors cannot reserve)", async () => {
+  it("requires sign-in", async () => {
     signedOut();
     expect(await reserveWishlistItem("w1")).toEqual({ success: false, error: "Unauthorized" });
     expect(prismaMock.giftReservation.create).not.toHaveBeenCalled();

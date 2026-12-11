@@ -16,7 +16,7 @@ export interface ShowcaseWishlistItem {
   colorHex: string | null;
   /** Someone reserved it. Never says who. */
   reserved: boolean;
-  /** The current viewer is the one who reserved it (false for the owner and for share-link visitors). */
+  /** The current viewer is the one who reserved it (always false for the owner). */
   reservedByViewer: boolean;
 }
 
@@ -33,6 +33,6 @@ export interface ShowcaseData {
   ranges: ShowcaseRange[];
 }
 
-export interface ShowcaseSettings { enabled: boolean; hasShareLink: boolean; shareCreatedAt: Date | null }
+export interface ShowcaseSettings { enabled: boolean }
 
 export interface ShowcaseDirectoryEntry { userId: string; name: string; isSelf: boolean }
