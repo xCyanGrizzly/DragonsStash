@@ -123,4 +123,34 @@ describe("getFilamentRangeDetail", () => {
       { variantId: "v-1kg", label: "1 kg · 1.75 mm", discontinued: false, owned: false },
     ]);
   });
+
+  it("keeps a colour not discontinued when at least one of its sizes still is", async () => {
+    prismaMock.productRange.findFirst.mockResolvedValue(range("r1", "PLA"));
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([
+      { name: "Two Tone", status: "ACTIVE", variants: [size("v-a", "1 kg · 1.75 mm", 1000, old, "DISCONTINUED")] },
+      { name: "Two Tone", status: "ACTIVE", variants: [size("v-b", "250 g · 1.75 mm", 250, old, "ACTIVE")] },
+    ]);
+    prismaMock.filament.findMany.mockResolvedValue([]);
+    prismaMock.rangeFollow.findFirst.mockResolvedValue(null);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue([{ sourceId: "ofd", _min: { finishedAt: new Date("2026-11-01T00:00:00Z") } }]);
+
+    const res = await getFilamentRangeDetail("user-1", "r1", now);
+
+    expect(res!.colours).toEqual([expect.objectContaining({ name: "Two Tone", discontinued: false })]);
+  });
+
+  it("decides new from the colour's earliest source record, not its most recent", async () => {
+    prismaMock.productRange.findFirst.mockResolvedValue(range("r1", "PLA"));
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([
+      { name: "Mixed Age", status: "ACTIVE", variants: [size("v-old", "1 kg · 1.75 mm", 1000, old)] },
+      { name: "Mixed Age", status: "ACTIVE", variants: [size("v-new", "250 g · 1.75 mm", 250, recent)] },
+    ]);
+    prismaMock.filament.findMany.mockResolvedValue([]);
+    prismaMock.rangeFollow.findFirst.mockResolvedValue(null);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue([{ sourceId: "ofd", _min: { finishedAt: new Date("2026-11-01T00:00:00Z") } }]);
+
+    const res = await getFilamentRangeDetail("user-1", "r1", now);
+
+    expect(res!.colours).toEqual([expect.objectContaining({ name: "Mixed Age", isNew: false })]);
+  });
 });

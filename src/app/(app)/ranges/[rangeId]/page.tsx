@@ -24,7 +24,7 @@ function ItemRow({ item, action }: { item: RangeDetailItem; action?: React.React
   );
 }
 
-function ColourRow({ colour, wishlist }: { colour: FilamentRangeColour; wishlist: boolean }) {
+function ColourRow({ colour }: { colour: FilamentRangeColour }) {
   return (
     <div className="space-y-1 py-1 text-sm">
       <div className="flex items-center gap-3">
@@ -39,7 +39,7 @@ function ColourRow({ colour, wishlist }: { colour: FilamentRangeColour; wishlist
             {s.label}
             {s.owned && <Badge className="text-[10px]">Owned</Badge>}
             {s.discontinued && !colour.discontinued && <span>(discontinued)</span>}
-            {wishlist && !s.owned && <AddToWishlistButton variantId={s.variantId} />}
+            {!s.owned && <AddToWishlistButton variantId={s.variantId} />}
           </span>
         ))}
       </div>
@@ -59,13 +59,13 @@ function FilamentDetailView({ detail }: { detail: FilamentRangeDetail }) {
         <Card>
           <CardHeader><CardTitle className="text-base">Missing colours ({missing.length})</CardTitle></CardHeader>
           <CardContent>
-            {missing.map((c) => <ColourRow key={c.name} colour={c} wishlist />)}
+            {missing.map((c) => <ColourRow key={c.name} colour={c} />)}
           </CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle className="text-base">Owned colours ({owned.length})</CardTitle></CardHeader>
           <CardContent>
-            {owned.map((c) => <ColourRow key={c.name} colour={c} wishlist={false} />)}
+            {owned.map((c) => <ColourRow key={c.name} colour={c} />)}
           </CardContent>
         </Card>
       </div>
