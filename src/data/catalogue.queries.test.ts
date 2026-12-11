@@ -47,6 +47,12 @@ describe("resolveCatalogueVariantId", () => {
     prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v2", status: "UNLISTED" });
     expect(await resolveCatalogueVariantId("v2", "PAINT", "v1")).toEqual({ ok: false });
   });
+  it("refuses a variant whose product has gone UNLISTED, unless it is the unchanged link", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "UNLISTED" } });
+    expect(await resolveCatalogueVariantId("v1")).toEqual({ ok: false });
+    expect(await resolveCatalogueVariantId("v1", "PAINT", "v2")).toEqual({ ok: false });
+    expect(await resolveCatalogueVariantId("v1", "PAINT", "v1")).toEqual({ ok: true, id: "v1" });
+  });
 });
 
 describe("searchCataloguePaints", () => {
@@ -118,6 +124,22 @@ describe("searchCataloguePaints", () => {
     expect(prismaMock.catalogueProduct.count.mock.calls[1][0].where).toEqual(
       prismaMock.catalogueProduct.findMany.mock.calls[0][0].where,
     );
+  });
+
+  it("cuts the catalogue line to 64 characters, the Paint.line column width", async () => {
+    prismaMock.catalogueProduct.count.mockResolvedValue(1);
+    prismaMock.catalogueProduct.findMany.mockResolvedValue([
+      {
+        id: "p1", name: "Abaddon Black", status: "ACTIVE", paintType: "opaque", metallic: false,
+        brand: { name: "Warhammer" }, range: { name: "x".repeat(100) },
+        variants: [{ id: "v1", code: null, colorHex: "#231F20", volumeMl: null }],
+      },
+    ]);
+    prismaMock.catalogueProduct.groupBy.mockResolvedValue([]);
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
+    prismaMock.paint.groupBy.mockResolvedValue([]);
+    const res = await searchCataloguePaints("user-1", {});
+    expect(res!.items[0].line).toBe("x".repeat(64));
   });
 });
 

@@ -25,18 +25,6 @@ describe("linkPaintToVariant", () => {
     expect(await linkPaintToVariant("paint-1", "forged")).toEqual({ success: false, error: "Catalogue item not found" });
   });
 
-  it("only resolves variants belonging to a PAINT product", async () => {
-    signedIn("user-1");
-    prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
-    prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1" });
-    prismaMock.paint.updateMany.mockResolvedValue({ count: 1 });
-    await linkPaintToVariant("paint-1", "v1");
-    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
-      id: "v1",
-      product: { kind: "PAINT" },
-    });
-  });
-
   it("links only the catalogue column, never the paint's own fields", async () => {
     signedIn("user-1");
     prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
@@ -57,25 +45,13 @@ describe("linkPaintToVariant", () => {
     expect(await linkPaintToVariant("paint-1", "v1")).toEqual({ success: false, error: "Not found" });
   });
 
-  it("refuses to link an UNLISTED variant", async () => {
+  it("refuses UNLISTED variants and variants of UNLISTED or non-PAINT products", async () => {
     signedIn("user-1");
     prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
     prismaMock.productVariant.findFirst.mockResolvedValue(null);
     expect(await linkPaintToVariant("paint-1", "v-unlisted")).toEqual({ success: false, error: "Catalogue item not found" });
     expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
       id: "v-unlisted",
-      status: { not: "UNLISTED" },
-      product: { kind: "PAINT", status: { not: "UNLISTED" } },
-    });
-  });
-
-  it("refuses to link a variant whose product is UNLISTED", async () => {
-    signedIn("user-1");
-    prismaMock.paint.findFirst.mockResolvedValue({ id: "paint-1" });
-    prismaMock.productVariant.findFirst.mockResolvedValue(null);
-    expect(await linkPaintToVariant("paint-1", "v1")).toEqual({ success: false, error: "Catalogue item not found" });
-    expect(prismaMock.productVariant.findFirst.mock.calls[0][0].where).toMatchObject({
-      id: "v1",
       status: { not: "UNLISTED" },
       product: { kind: "PAINT", status: { not: "UNLISTED" } },
     });

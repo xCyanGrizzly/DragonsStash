@@ -123,6 +123,7 @@ export function AutocompleteInput({
     if (!isOpen) return;
     function handleEscapeCapture(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      if (!containerRef.current?.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
       if (sizeFor) backToColours();

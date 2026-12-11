@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // vi.mock factories are hoisted above imports; shared mocks must come from vi.hoisted.
-const { db, tryAcquireLock, releaseLock, fillVariantColours } = vi.hoisted(() => ({
+const { db, tryAcquireLock, releaseLock, fillVariantColours, applyPaintImport, log } = vi.hoisted(() => ({
   fillVariantColours: vi.fn(),
+  applyPaintImport: vi.fn(),
+  log: { error: vi.fn(), info: vi.fn() },
   db: {
     catalogueSource: { upsert: vi.fn() },
     catalogueSyncRun: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -15,8 +17,11 @@ const { db, tryAcquireLock, releaseLock, fillVariantColours } = vi.hoisted(() =>
 vi.mock("../db/client.js", () => ({ db, pool: {} }));
 vi.mock("../db/locks.js", () => ({ tryAcquireLock, releaseLock }));
 vi.mock("./colour-fill.js", () => ({ fillVariantColours }));
+// Only the now-stamp test runs the transaction callback; every other test resolves $transaction directly.
+vi.mock("./apply.js", () => ({ applyPaintImport }));
+vi.mock("../util/logger.js", () => ({ childLogger: () => log }));
 
-import { runPaintdexSync, runOfdSync, markStaleCatalogueRunsFailed } from "./run.js";
+import { runPaintdexSync, runOfdSync, markStaleCatalogueRunsFailed, withApplyLock } from "./run.js";
 import { normaliseOfdSpool } from "./ofd/normalise.js";
 import { parseOfdDump } from "./ofd/schema.js";
 import { INDEX, ofdDump, size } from "./ofd/fixture.js";
@@ -29,6 +34,9 @@ beforeEach(() => {
   // clearAllMocks keeps implementations; the fill-order test below gives releaseLock one.
   releaseLock.mockReset();
   fillVariantColours.mockReset();
+  db.$transaction.mockReset();
+  log.error.mockReset();
+  log.info.mockReset();
   fillVariantColours.mockResolvedValue(0);
   db.catalogueSource.upsert.mockResolvedValue({ id: "src-1" });
   db.catalogueSyncRun.create.mockResolvedValue({ id: "run-1" });
@@ -80,7 +88,7 @@ describe("runPaintdexSync", () => {
     expect(tryAcquireLock).toHaveBeenCalledWith("catalogue:apply");
     expect(releaseLock).toHaveBeenCalledWith("catalogue:apply");
     expect(releaseLock).toHaveBeenCalledWith("catalogue:paintdex");
-    // The apply lock is released before the per-source lock (it only wraps the transaction).
+    // The apply lock is released before the per-source lock (it wraps the transaction and colour fill).
     const applyRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:apply");
     const sourceRelease = releaseLock.mock.calls.findIndex((c) => c[0] === "catalogue:paintdex");
     expect(applyRelease).toBeLessThan(sourceRelease);
@@ -115,6 +123,7 @@ describe("runPaintdexSync", () => {
     const res = await runPaintdexSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => snapshot });
     expect(res.status).toBe("SUCCEEDED");
     expect(db.catalogueSyncRun.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SUCCEEDED" }) }));
+    expect(log.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), expect.stringContaining("variant colour fill failed"));
   });
 });
 
@@ -178,5 +187,61 @@ describe("markStaleCatalogueRunsFailed", () => {
       expect.objectContaining({ where: { status: "RUNNING" } }),
     );
     expect(count).toBe(2);
+  });
+});
+
+describe("withApplyLock", () => {
+  it("polls until the lock is free, runs fn once, then releases it", async () => {
+    tryAcquireLock.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const sleep = vi.fn(async () => {});
+    const fn = vi.fn(async () => "done");
+    expect(await withApplyLock(fn, { pollMs: 5, sleep })).toBe("done");
+    expect(tryAcquireLock.mock.calls).toEqual([["catalogue:apply"], ["catalogue:apply"], ["catalogue:apply"]]);
+    expect(sleep.mock.calls).toEqual([[5], [5]]);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:apply");
+  });
+
+  it("times out without running fn or releasing a lock it never held", async () => {
+    tryAcquireLock.mockResolvedValue(false);
+    const fn = vi.fn(async () => "never");
+    await expect(withApplyLock(fn, { maxWaitMs: 0, sleep: async () => {} })).rejects.toThrow(
+      "Timed out waiting for the catalogue:apply lock",
+    );
+    expect(fn).not.toHaveBeenCalled();
+    expect(releaseLock).not.toHaveBeenCalled();
+  });
+
+  it("releases the lock when fn rejects, and passes the error on", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    await expect(withApplyLock(async () => { throw new Error("tx failed"); })).rejects.toThrow("tx failed");
+    expect(releaseLock).toHaveBeenCalledWith("catalogue:apply");
+  });
+
+  it("returns fn's result even when releasing the lock fails", async () => {
+    tryAcquireLock.mockResolvedValue(true);
+    releaseLock.mockRejectedValueOnce(new Error("connection already released"));
+    expect(await withApplyLock(async () => 42)).toBe(42);
+  });
+
+  it("stamps the apply time after the apply lock is acquired, not before waiting for it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-11T10:00:00Z"));
+      tryAcquireLock.mockImplementation(async (key: string) => {
+        // Simulates a five-minute wait for the shared lock.
+        if (key === "catalogue:apply") vi.setSystemTime(new Date("2026-12-11T10:05:00Z"));
+        return true;
+      });
+      db.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn({}));
+      applyPaintImport.mockResolvedValue({ created: 1, updated: 0, unchanged: 0, unlisted: 0 });
+      const res = await runPaintdexSync({ trigger: "schedule", dryRun: false }, { fetchSnapshot: async () => snapshot });
+      expect(res.status).toBe("SUCCEEDED");
+      expect(applyPaintImport.mock.calls[0][1].now).toEqual(new Date("2026-12-11T10:05:00Z"));
+    } finally {
+      vi.useRealTimers();
+      tryAcquireLock.mockReset();
+      db.$transaction.mockReset();
+    }
   });
 });

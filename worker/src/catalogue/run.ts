@@ -17,7 +17,7 @@ const log = childLogger("catalogue");
 
 /**
  * Shared across sources, distinct from the per-source lock: serialises the
- * apply transaction itself so a scheduled tick and a manually triggered
+ * apply transaction and colour fill so a scheduled tick and a manually triggered
  * `pg_notify` run (possibly for different sources) never apply at the same
  * time, even though their per-source locks would otherwise let them.
  */
@@ -29,12 +29,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export interface ApplyLockOptions {
+  /** Delay between attempts (default 2 s). */
+  pollMs?: number;
+  /** Give up after this long (default 20 min). */
+  maxWaitMs?: number;
+  /** Injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
 /** Waits for the shared apply lock, runs `fn`, then always releases it. */
-export async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + APPLY_LOCK_MAX_WAIT_MS;
+export async function withApplyLock<T>(fn: () => Promise<T>, opts: ApplyLockOptions = {}): Promise<T> {
+  const pollMs = opts.pollMs ?? APPLY_LOCK_POLL_MS;
+  const wait = opts.sleep ?? sleep;
+  const deadline = Date.now() + (opts.maxWaitMs ?? APPLY_LOCK_MAX_WAIT_MS);
   while (!(await tryAcquireLock(APPLY_LOCK_KEY))) {
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for the ${APPLY_LOCK_KEY} lock`);
-    await sleep(APPLY_LOCK_POLL_MS);
+    await wait(pollMs);
   }
   try {
     return await fn();

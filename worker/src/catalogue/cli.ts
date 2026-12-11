@@ -1,6 +1,7 @@
 /**
  * Manual run: `DATABASE_URL=… npx tsx src/catalogue/cli.ts [--source=paintdex|ofd] [--dry-run]`
  * Colour fill only (no network): `DATABASE_URL=… npx tsx src/catalogue/cli.ts --fill-colours`
+ * Note: --fill-colours cannot be combined with --source or --dry-run.
  */
 import { runCatalogueSync, withApplyLock } from "./run.js";
 import { fillVariantColours } from "./colour-fill.js";
@@ -14,6 +15,10 @@ async function shutdown(code: number): Promise<never> {
 }
 
 if (process.argv.includes("--fill-colours")) {
+  if (process.argv.includes("--dry-run") || process.argv.some((a) => a.startsWith("--source="))) {
+    console.error("Error: --fill-colours cannot be combined with --source or --dry-run");
+    await shutdown(2);
+  }
   const filled = await withApplyLock(() => fillVariantColours());
   console.log(JSON.stringify({ filled }));
   await shutdown(0);
