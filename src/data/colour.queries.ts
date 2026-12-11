@@ -394,7 +394,12 @@ export async function getColourGaps(userId: string, f: GapFilters): Promise<Colo
   const [owned, wishlisted, dismissals, variants] = await Promise.all([
     getOwnedPaintColours(userId),
     getWishlistedVariantIds(userId),
-    prisma.colourSuggestionDismissal.findMany({ where: { userId }, select: { key: true }, take: DISMISSAL_TAKE }),
+    prisma.colourSuggestionDismissal.findMany({
+      where: { userId },
+      select: { key: true },
+      orderBy: { id: "asc" },
+      take: DISMISSAL_TAKE,
+    }),
     prisma.productVariant.findMany({
       where: {
         status: "ACTIVE",
@@ -404,6 +409,7 @@ export async function getColourGaps(userId: string, f: GapFilters): Promise<Colo
         product: { kind: "PAINT", status: "ACTIVE", AND: productAnd },
       },
       select: GAP_VARIANT_SELECT,
+      orderBy: { id: "asc" },
       take: GAP_TAKE,
     }),
   ]);
@@ -419,8 +425,8 @@ export async function getColourGaps(userId: string, f: GapFilters): Promise<Colo
   const byCell = new Map<string, { v: (typeof variants)[number]; lab: Oklab }[]>();
   for (const v of variants) {
     const lab = effectiveLab(v);
-    if (!lab || !v.colourFamily || !v.lightnessBand) continue;
-    const k = `${v.colourFamily}:${v.lightnessBand}`;
+    if (!lab) continue;
+    const k = cellKey(cellOfLab(lab));
     const list = byCell.get(k);
     if (list) list.push({ v, lab });
     else byCell.set(k, [{ v, lab }]);

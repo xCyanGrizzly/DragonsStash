@@ -497,4 +497,24 @@ describe("getColourGaps", () => {
     expect(res.gaps).toEqual([]);
     expect(res.dismissedCount).toBe(1);
   });
+
+  it("places a stale row in the cell of its current hex, not the stored family/band of the old one", async () => {
+    // Worker stored family/band for this old hex (near-black); colourComputedFrom still points at
+    // it, but colorHex has since moved to a near-white hex the worker hasn't re-classified yet.
+    const oldHex = "#202020";
+    const newHex = "#F5F5F5";
+    const oldLab = hexToOklab(oldHex)!;
+    const staleRow = {
+      ...variant("v-stale", oldHex),
+      colorHex: newHex,
+      colourFamily: colourFamily(oklabToOklch(oldLab)),
+      lightnessBand: lightnessBand(oldLab.L),
+    };
+    mockGaps({ variants: [staleRow] });
+
+    const res = await getColourGaps("user-1", opaque);
+
+    expect(res.gaps.map((g) => g.key)).toEqual(["gap:white:light:OPAQUE"]);
+    expect(res.gaps[0].suggestions.map((s) => s.variantId)).toEqual(["v-stale"]);
+  });
 });

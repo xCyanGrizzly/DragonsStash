@@ -95,7 +95,7 @@ export default async function GapsPage({ searchParams }: GapsPageProps) {
               </CardHeader>
               <CardContent>
                 {g.suggestions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Every suggestion here was dismissed.</p>
+                  <p className="text-sm text-muted-foreground">No more suggestions — the rest are owned or dismissed.</p>
                 ) : (
                   g.suggestions.map((s) => (
                     <CataloguePaintRow key={s.variantId} paint={s} wishlisted={s.wishlisted}>
