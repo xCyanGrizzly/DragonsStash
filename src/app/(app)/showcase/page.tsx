@@ -23,7 +23,7 @@ export default async function ShowcasePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Showcase" description="Share your collection read-only." />
+      <PageHeader title="Showcase" description="Let signed-in users see your collection, read-only." />
       <ShowcaseSettingsCard settings={settings} userId={userId} />
       <Card>
         <CardHeader><CardTitle className="text-base">Other showcases</CardTitle></CardHeader>
