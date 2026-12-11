@@ -22,7 +22,7 @@ The owner wants one larger release instead of merging round 2 alone. Round 3 bui
 ### Success criteria
 
 1. Spec acceptance items A08 (colour), A13 (usage), A14 (resin units), A15 (manual entry) are covered by tests; A09–A11 are explicitly deferred with price tracking.
-2. `git diff main --stat` over the protected paths (below) is empty.
+2. `git diff b33824f --stat` over the protected paths (below) is empty (`b33824f` is the round-3 start; rounds 1–2 already made approved changes there).
 3. App and worker test suites pass; `tsc` clean; lint has no errors.
 4. A sandbox rebuilt from `main`'s migrations + seed upgrades to this branch with every pre-existing row fingerprint unchanged, and every feature below is exercised in a browser.
 
@@ -37,7 +37,7 @@ No file under these paths may change:
 - `src/lib/telegram/**`
 - Existing Prisma models for Telegram, packages and Kickstarters (no column, index or relation changes)
 
-The final review runs `git diff main --stat -- <these paths>` and requires empty output, plus the full worker suite.
+The final review runs `git diff b33824f --stat -- <these paths>` and requires empty output, plus the full worker suite.
 
 The dead root `middleware.ts` is **not** activated this round: activating it could redirect the bot's API-key routes. It stays a separate follow-up task.
 
