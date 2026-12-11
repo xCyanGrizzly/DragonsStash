@@ -27,6 +27,8 @@ export interface CataloguePaintSummary {
   rangeName: string | null;
   colorHex: string | null;
   discontinued: boolean;
+  /** Variant or product status is UNLISTED. Only possible when a query asked to include it. */
+  unlisted: boolean;
   /** Non-archived paints of the session user linked to this variant. */
   owned: number;
 }
@@ -44,4 +46,22 @@ export interface SimilarPaintsResult {
   source: { name: string; brandName: string | null; colorHex: string | null; specialtyClass: SpecialtyClass };
   owned: SimilarOwnedPaint[];
   catalogue: SimilarCataloguePaint[];
+}
+
+export interface ExplorerRow extends CataloguePaintSummary {
+  wishlisted: boolean;
+  isNew: boolean;
+}
+
+export interface ExplorerResult {
+  rows: ExplorerRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+}
+
+export interface ExplorerOptions {
+  brands: { id: string; name: string }[];
+  /** Ranges of the selected brand; empty until a brand is chosen. */
+  ranges: { id: string; name: string }[];
 }

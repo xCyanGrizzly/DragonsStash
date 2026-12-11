@@ -117,6 +117,9 @@ export function PaintTable({
         <Button variant="outline" size="sm" asChild>
           <Link href="/paints/link">Match to catalogue</Link>
         </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/paints/explore">Explore</Link>
+        </Button>
         <Button
           onClick={() => {
             setEditPaint(undefined);

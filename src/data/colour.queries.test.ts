@@ -6,7 +6,8 @@ import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { effectiveLab, getSimilarPaints, specialtyWhere } from "./colour.queries";
+import { effectiveLab, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
+import type { ExplorerFilters } from "@/schemas/paint-explorer.schema";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -259,5 +260,113 @@ describe("effectiveLab", () => {
 
   it("returns null when the current hex is invalid and there's no fresh fallback", () => {
     expect(effectiveLab({ colorHex: null, colourComputedFrom: null, oklabL: null, oklabA: null, oklabB: null })).toBeNull();
+  });
+});
+
+describe("toCataloguePaintSummary", () => {
+  it("flags unlisted when either the variant or the product is UNLISTED, so the row can hide its Similar link", () => {
+    const v = (id: string, product: Record<string, unknown> = {}, status = "ACTIVE") =>
+      variant(id, "#2050A0", product, status) as CataloguePaintRowData;
+    expect(toCataloguePaintSummary(v("v1", {}, "UNLISTED"), new Map())).toMatchObject({ unlisted: true });
+    expect(toCataloguePaintSummary(v("v2", { status: "UNLISTED" }), new Map())).toMatchObject({ unlisted: true });
+    expect(toCataloguePaintSummary(v("v3"), new Map())).toMatchObject({ unlisted: false });
+  });
+});
+
+describe("getPaintExplorer", () => {
+  const base: ExplorerFilters = { fresh: false, includeUnlisted: false, sort: "name", page: 1 };
+
+  function mockExplorer(opts: {
+    paints?: unknown[]; wishes?: unknown[]; follows?: unknown[]; runs?: unknown[]; variants?: unknown[]; total?: number;
+  } = {}) {
+    prismaMock.paint.findMany.mockResolvedValue(opts.paints ?? []);
+    prismaMock.wishlistItem.findMany.mockResolvedValue(opts.wishes ?? []);
+    prismaMock.rangeFollow.findMany.mockResolvedValue(opts.follows ?? []);
+    prismaMock.catalogueSyncRun.groupBy.mockResolvedValue(opts.runs ?? []);
+    prismaMock.productVariant.findMany.mockResolvedValue(opts.variants ?? []);
+    prismaMock.productVariant.count.mockResolvedValue(opts.total ?? 0);
+  }
+
+  it("hides UNLISTED unless asked and filters colour on the stored columns", async () => {
+    mockExplorer();
+    await getPaintExplorer("user-1", { ...base, family: "blue", band: "light", specialty: "METALLIC", brandId: "b1" });
+    const where = prismaMock.productVariant.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({
+      status: { not: "UNLISTED" },
+      colourFamily: "blue",
+      lightnessBand: "light",
+      product: { kind: "PAINT", status: { not: "UNLISTED" }, AND: [{ brandId: "b1" }, { metallic: true }] },
+    });
+    expect(prismaMock.productVariant.count.mock.calls[0][0]).toEqual({ where });
+
+    vi.clearAllMocks();
+    mockExplorer();
+    await getPaintExplorer("user-1", { ...base, includeUnlisted: true });
+    const all = prismaMock.productVariant.findMany.mock.calls[0][0].where;
+    expect(all.status).toBeUndefined();
+    expect(all.product.status).toBeUndefined();
+  });
+
+  it("filters by ownership from the session user's linked paints and open wishlist items", async () => {
+    mockExplorer({ paints: [{ catalogueVariantId: "v1" }], wishes: [{ catalogueVariantId: "v2" }] });
+    await getPaintExplorer("user-1", { ...base, ownership: "owned" });
+    await getPaintExplorer("user-1", { ...base, ownership: "missing" });
+    await getPaintExplorer("user-1", { ...base, ownership: "wishlisted" });
+    expect(prismaMock.productVariant.findMany.mock.calls.map((c) => c[0].where.AND)).toEqual([
+      [{ id: { in: ["v1"] } }],
+      [{ id: { notIn: ["v1"] } }],
+      [{ id: { in: ["v2"] } }],
+    ]);
+    expect(prismaMock.paint.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1", archived: false, catalogueVariantId: { not: null } });
+    expect(prismaMock.wishlistItem.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1", purchasedAt: null, catalogueVariantId: { not: null } });
+  });
+
+  it("returns an empty page without reading variants when 'new in followed ranges' has nothing to show", async () => {
+    mockExplorer({ follows: [], runs: [{ sourceId: "s1", _min: { finishedAt: new Date("2026-12-01T00:00:00Z") } }] });
+    expect(await getPaintExplorer("user-1", { ...base, fresh: true })).toEqual({ rows: [], total: 0, page: 1, pageCount: 0 });
+    expect(prismaMock.productVariant.findMany).not.toHaveBeenCalled();
+  });
+
+  it("limits 'new in followed ranges' to followed ranges and post-baseline records", async () => {
+    const now = new Date("2026-12-20T00:00:00Z");
+    const baseline = new Date("2026-12-01T00:00:00Z");
+    mockExplorer({ follows: [{ rangeId: "r1" }], runs: [{ sourceId: "s1", _min: { finishedAt: baseline } }] });
+    await getPaintExplorer("user-1", { ...base, fresh: true }, now);
+    const where = prismaMock.productVariant.findMany.mock.calls[0][0].where;
+    expect(where.product.AND).toContainEqual({ rangeId: { in: ["r1"] } });
+    expect(where.AND).toContainEqual({
+      sourceRecords: {
+        some: {
+          missingSince: null,
+          OR: [{ sourceId: "s1", firstSeenAt: { gt: baseline, gte: new Date("2026-11-20T00:00:00Z"), lte: now } }],
+        },
+      },
+    });
+  });
+
+  it("sorts by hue then lightness and pages 48 at a time", async () => {
+    mockExplorer({ total: 100 });
+    const res = await getPaintExplorer("user-1", { ...base, sort: "hue", page: 2 });
+    const args = prismaMock.productVariant.findMany.mock.calls[0][0];
+    expect(args.orderBy).toEqual([{ oklchH: { sort: "asc", nulls: "last" } }, { oklabL: "asc" }, { id: "asc" }]);
+    expect(args.skip).toBe(48);
+    expect(args.take).toBe(48);
+    expect(res).toMatchObject({ total: 100, page: 2, pageCount: 3 });
+  });
+
+  it("maps rows with owned, wishlisted, new and unlisted flags", async () => {
+    const now = new Date("2026-12-20T00:00:00Z");
+    mockExplorer({
+      paints: [{ catalogueVariantId: "v1" }, { catalogueVariantId: "v1" }],
+      wishes: [{ catalogueVariantId: "v1" }],
+      runs: [{ sourceId: "s1", _min: { finishedAt: new Date("2026-12-01T00:00:00Z") } }],
+      variants: [{ ...variant("v1", "#2050A0", {}, "UNLISTED"), sourceRecords: [{ sourceId: "s1", firstSeenAt: new Date("2026-12-18T00:00:00Z") }] }],
+      total: 1,
+    });
+    const res = await getPaintExplorer("user-1", { ...base, includeUnlisted: true }, now);
+    expect(res.rows).toEqual([{
+      variantId: "v1", name: "Cat v1", brandName: "Vallejo", rangeName: "Model Color", colorHex: "#2050A0",
+      discontinued: false, owned: 2, wishlisted: true, isNew: true, unlisted: true,
+    }]);
   });
 });

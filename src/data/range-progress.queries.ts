@@ -64,7 +64,7 @@ async function ownedVariantIds(userId: string): Promise<Set<string>> {
 }
 
 /** When each source's first successful real import finished; earlier records are the initial import. */
-async function sourceBaselines(): Promise<Map<string, Date>> {
+export async function sourceBaselines(): Promise<Map<string, Date>> {
   const rows = await prisma.catalogueSyncRun.groupBy({
     by: ["sourceId"],
     where: { status: "SUCCEEDED", dryRun: false },

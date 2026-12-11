@@ -11,8 +11,14 @@ import {
   type SpecialtyClass,
 } from "@/lib/colour/specialty";
 import { rankColourMatches } from "@/lib/colour/match";
+import { isNewRelease, NEW_RELEASE_WINDOW_DAYS } from "@/lib/catalogue/new-release";
+import { sourceBaselines } from "@/data/range-progress.queries";
+import { EXPLORER_PER_PAGE, type ExplorerFilters } from "@/schemas/paint-explorer.schema";
 import type {
   CataloguePaintSummary,
+  ExplorerOptions,
+  ExplorerResult,
+  ExplorerRow,
   OwnedPaintColour,
   SimilarCataloguePaint,
   SimilarOwnedPaint,
@@ -159,6 +165,7 @@ export function toCataloguePaintSummary(v: CataloguePaintRowData, owned: Map<str
     rangeName: v.product.range?.name ?? null,
     colorHex: v.colorHex,
     discontinued: v.status === "DISCONTINUED" || v.product.status === "DISCONTINUED",
+    unlisted: v.status === "UNLISTED" || v.product.status === "UNLISTED",
     owned: owned.get(v.id) ?? 0,
   };
 }
@@ -227,4 +234,111 @@ export async function getSimilarPaints(userId: string, source: SimilarSource): P
   ).map((m) => ({ ...toCataloguePaintSummary(m.item, counts), deltaE: m.deltaE, band: m.band }));
 
   return { source: head, owned: ownedMatches, catalogue: catalogueMatches };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Variants on the session user's open (unpurchased) wishlist items. */
+export async function getWishlistedVariantIds(userId: string): Promise<Set<string>> {
+  const wishes = await prisma.wishlistItem.findMany({
+    where: { userId, purchasedAt: null, catalogueVariantId: { not: null } },
+    select: { catalogueVariantId: true },
+  });
+  return new Set(wishes.map((w) => w.catalogueVariantId).filter((id): id is string => id !== null));
+}
+
+/** Variants the session user owns (non-archived, linked; with counts) and has on an open wishlist item. */
+export async function getUserVariantLinks(userId: string): Promise<{ owned: Map<string, number>; wishlisted: Set<string> }> {
+  const [paints, wishlisted] = await Promise.all([
+    prisma.paint.findMany({ where: { userId, archived: false, catalogueVariantId: { not: null } }, select: { catalogueVariantId: true } }),
+    getWishlistedVariantIds(userId),
+  ]);
+  const owned = new Map<string, number>();
+  for (const p of paints) if (p.catalogueVariantId) owned.set(p.catalogueVariantId, (owned.get(p.catalogueVariantId) ?? 0) + 1);
+  return { owned, wishlisted };
+}
+
+const EXPLORER_SELECT = {
+  ...CATALOGUE_PAINT_SELECT,
+  sourceRecords: { orderBy: { firstSeenAt: "asc" as const }, take: 1, select: { sourceId: true, firstSeenAt: true } },
+} satisfies Prisma.ProductVariantSelect;
+
+export async function getPaintExplorer(userId: string, f: ExplorerFilters, now = new Date()): Promise<ExplorerResult> {
+  const empty: ExplorerResult = { rows: [], total: 0, page: f.page, pageCount: 0 };
+  const [{ owned, wishlisted }, follows, baselines] = await Promise.all([
+    getUserVariantLinks(userId),
+    f.fresh ? prisma.rangeFollow.findMany({ where: { userId }, select: { rangeId: true } }) : Promise.resolve([]),
+    sourceBaselines(),
+  ]);
+
+  const productAnd: Prisma.CatalogueProductWhereInput[] = [];
+  if (f.brandId) productAnd.push({ brandId: f.brandId });
+  if (f.rangeId) productAnd.push({ rangeId: f.rangeId });
+  if (f.paintType) productAnd.push({ paintType: f.paintType });
+  if (f.specialty) productAnd.push(specialtyWhere(f.specialty));
+
+  const variantAnd: Prisma.ProductVariantWhereInput[] = [];
+  if (f.ownership === "owned") variantAnd.push({ id: { in: [...owned.keys()] } });
+  if (f.ownership === "missing") variantAnd.push({ id: { notIn: [...owned.keys()] } });
+  if (f.ownership === "wishlisted") variantAnd.push({ id: { in: [...wishlisted] } });
+
+  if (f.fresh) {
+    // Same rule as getNewInFollowedRanges: after the source's first real import, within the window.
+    const since = new Date(now.getTime() - NEW_RELEASE_WINDOW_DAYS * DAY_MS);
+    const conditions = [...baselines.entries()].map(([sourceId, baseline]) => ({
+      sourceId,
+      firstSeenAt: { gt: baseline, gte: since, lte: now },
+    }));
+    if (follows.length === 0 || conditions.length === 0) return empty;
+    productAnd.push({ rangeId: { in: follows.map((x) => x.rangeId) } });
+    variantAnd.push({ sourceRecords: { some: { missingSince: null, OR: conditions } } });
+  }
+
+  const where: Prisma.ProductVariantWhereInput = {
+    ...(f.includeUnlisted ? {} : { status: LISTED }),
+    ...(f.family ? { colourFamily: f.family } : {}),
+    ...(f.band ? { lightnessBand: f.band } : {}),
+    product: { kind: "PAINT", ...(f.includeUnlisted ? {} : { status: LISTED }), AND: productAnd },
+    AND: variantAnd,
+  };
+  const orderBy: Prisma.ProductVariantOrderByWithRelationInput[] =
+    f.sort === "hue"
+      ? [{ oklchH: { sort: "asc", nulls: "last" } }, { oklabL: "asc" }, { id: "asc" }]
+      : [{ product: { name: "asc" } }, { id: "asc" }];
+
+  const [variants, total] = await Promise.all([
+    prisma.productVariant.findMany({
+      where,
+      orderBy,
+      skip: (f.page - 1) * EXPLORER_PER_PAGE,
+      take: EXPLORER_PER_PAGE,
+      select: EXPLORER_SELECT,
+    }),
+    prisma.productVariant.count({ where }),
+  ]);
+
+  const rows: ExplorerRow[] = variants.map((v) => {
+    const rec = v.sourceRecords[0];
+    return {
+      ...toCataloguePaintSummary(v, owned),
+      wishlisted: wishlisted.has(v.id),
+      isNew: rec ? isNewRelease(rec.firstSeenAt, baselines.get(rec.sourceId) ?? null, now) : false,
+    };
+  });
+  return { rows, total, page: f.page, pageCount: Math.ceil(total / EXPLORER_PER_PAGE) };
+}
+
+/** Brand list for the filter form, plus the selected brand's paint ranges. */
+export async function getExplorerOptions(brandId?: string): Promise<ExplorerOptions> {
+  const [brands, ranges] = await Promise.all([
+    prisma.catalogueBrand.findMany({
+      where: { products: { some: { kind: "PAINT", status: LISTED } } },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+    brandId
+      ? prisma.productRange.findMany({ where: { brandId, kind: "PAINT" }, orderBy: { name: "asc" }, select: { id: true, name: true } })
+      : Promise.resolve([]),
+  ]);
+  return { brands, ranges };
 }

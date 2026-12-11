@@ -36,9 +36,12 @@ export function CataloguePaintRow({ paint, match, wishlisted, isNew, children }:
       {wishlisted && <Badge variant="outline" className="shrink-0 text-xs">Wishlisted</Badge>}
       {isNew && <Badge className="shrink-0 text-xs">New</Badge>}
       {paint.discontinued && <Badge variant="outline" className="shrink-0 text-xs">Discontinued</Badge>}
-      <Button variant="ghost" size="sm" asChild>
-        <Link href={`/paints/similar?variant=${encodeURIComponent(paint.variantId)}`}>Similar</Link>
-      </Button>
+      {paint.unlisted && <Badge variant="outline" className="shrink-0 text-xs">Unlisted</Badge>}
+      {!paint.unlisted && (
+        <Button variant="ghost" size="sm" asChild>
+          <Link href={`/paints/similar?variant=${encodeURIComponent(paint.variantId)}`}>Similar</Link>
+        </Button>
+      )}
       <AddToWishlistButton variantId={paint.variantId} />
       {children}
     </div>
