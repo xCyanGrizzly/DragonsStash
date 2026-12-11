@@ -211,6 +211,19 @@ export function CatalogBrowser({
                     <Badge variant="outline" className="shrink-0 text-xs">Discontinued</Badge>
                   )}
 
+                  {/* Opens in a new tab so the half-filled form survives; stopPropagation keeps cmdk from selecting the row. */}
+                  {item.type === "paint" && item.variantId && (
+                    <a
+                      href={`/paints/similar?variant=${encodeURIComponent(item.variantId)}`}
+                      target="_blank"
+                      rel="noopener"
+                      onClick={(e) => e.stopPropagation()}
+                      className="shrink-0 text-xs text-muted-foreground underline"
+                    >
+                      Similar
+                    </a>
+                  )}
+
                   {/* Finish badge for paints */}
                   {item.finish && item.finish !== "Matte" && (
                     <Badge variant="outline" className="shrink-0 text-xs">

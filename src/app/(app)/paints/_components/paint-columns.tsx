@@ -1,7 +1,8 @@
 "use client";
 
 import { type ColumnDef } from "@tanstack/react-table";
-import { MoreHorizontal, Pencil, Archive, Trash2, Droplet } from "lucide-react";
+import Link from "next/link";
+import { MoreHorizontal, Pencil, Archive, Trash2, Droplet, Palette } from "lucide-react";
 import { DataTableColumnHeader } from "@/components/shared/data-table-column-header";
 import { StatusBadge, getStockStatus } from "@/components/shared/status-badge";
 import { ColorSwatch } from "@/components/shared/color-swatch";
@@ -169,6 +170,12 @@ export function getPaintColumns({
             <DropdownMenuItem onClick={() => onLogUsage(row.original)}>
               <Droplet className="mr-2 h-3.5 w-3.5" />
               Log Usage
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href={`/paints/similar?paint=${encodeURIComponent(row.original.id)}`}>
+                <Palette className="mr-2 h-3.5 w-3.5" />
+                Similar
+              </Link>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => onArchive(row.original.id)}>
               <Archive className="mr-2 h-3.5 w-3.5" />
