@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prismaMock } from "@/test/mocks";
 import { hexToOklab } from "@/lib/colour/oklab";
-import { NONE_TYPES, TECHNICAL_TYPE, TRANSLUCENT_TYPES, catalogueSpecialtyClass } from "@/lib/colour/specialty";
+import { NONE_TYPES, SPECIALTY_CLASSES, TECHNICAL_TYPE, TRANSLUCENT_TYPES, catalogueSpecialtyClass } from "@/lib/colour/specialty";
 import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
@@ -28,6 +28,9 @@ function variant(id: string, hex: string, product: Record<string, unknown> = {},
 
 /** Evaluates a `specialtyWhere` result against a plain product, matching Prisma/SQL semantics (NOT IN never matches NULL). */
 function matchesWhere(where: Prisma.CatalogueProductWhereInput, product: { paintType: string | null; metallic: boolean }): boolean {
+  for (const key of Object.keys(where)) {
+    if (key !== "metallic" && key !== "paintType" && key !== "OR") throw new Error(`unhandled where key: ${key}`);
+  }
   if (where.metallic !== undefined && where.metallic !== product.metallic) return false;
   if ("paintType" in where && !matchesCondition(where.paintType, product.paintType)) return false;
   if (where.OR) {
@@ -65,7 +68,7 @@ describe("specialtyWhere", () => {
     (paintType, metallic) => {
       const product = { paintType, metallic };
       const cls = catalogueSpecialtyClass(product);
-      expect(matchesWhere(specialtyWhere(cls), product)).toBe(true);
+      expect(SPECIALTY_CLASSES.filter((c) => matchesWhere(specialtyWhere(c), product))).toEqual([cls]);
     },
   );
 });
