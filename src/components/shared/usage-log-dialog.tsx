@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { newIdempotencyKey } from "@/lib/usage/idempotency";
 
 const usageSchema = z.object({
   amount: z.coerce.number().positive("Amount must be positive"),
@@ -59,10 +60,18 @@ export function UsageLogDialog({
   const keyRef = useRef<string | null>(null);
 
   function handleSubmit(values: UsageInput) {
-    keyRef.current ??= crypto.randomUUID();
+    keyRef.current ??= newIdempotencyKey();
     const idempotencyKey = keyRef.current;
     startTransition(async () => {
-      const result = await onSubmit(values.amount, values.notes, idempotencyKey);
+      let result;
+      try {
+        result = await onSubmit(values.amount, values.notes, idempotencyKey);
+      } catch {
+        // keyRef is left untouched: a retry reuses it, so it is deduplicated if the first
+        // request actually landed.
+        toast.error("Could not reach the server. Try again; it will not be counted twice.");
+        return;
+      }
 
       if (!result.success) {
         toast.error(result.error || "Failed to log usage");

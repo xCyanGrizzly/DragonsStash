@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { logBatchUsage } from "@/app/(app)/usage/actions";
+import { newIdempotencyKey } from "@/lib/usage/idempotency";
 import type { PickerItem } from "@/data/usage.queries";
 import {
   Dialog,
@@ -36,7 +37,7 @@ interface UsageRow {
 
 function createEmptyRow(): UsageRow {
   return {
-    id: crypto.randomUUID(),
+    id: newIdempotencyKey(),
     itemType: "",
     itemId: "",
     amount: "",
@@ -117,7 +118,7 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
 
   function handleSubmit() {
     if (!isValid()) return;
-    keyRef.current ??= crypto.randomUUID();
+    keyRef.current ??= newIdempotencyKey();
     const idempotencyKey = keyRef.current;
 
     startTransition(async () => {
@@ -128,7 +129,15 @@ export function QuickUsageDialog({ open, onOpenChange, items }: QuickUsageDialog
         notes: row.notes || undefined,
       }));
 
-      const result = await logBatchUsage({ entries, idempotencyKey });
+      let result;
+      try {
+        result = await logBatchUsage({ entries, idempotencyKey });
+      } catch {
+        // keyRef is left untouched: a retry reuses it, so it is deduplicated if the first
+        // request actually landed.
+        toast.error("Could not reach the server. Try again; it will not be counted twice.");
+        return;
+      }
 
       if (!result.success) {
         toast.error(result.error || "Failed to log usage");
