@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { paintSchema } from "@/schemas/paint.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
+import { isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
 import { resolveCatalogueVariantId } from "@/data/catalogue.queries";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
@@ -150,6 +151,8 @@ export async function logPaintUsage(paintId: string, input: unknown): Promise<Ac
           amount: parsed.data.amount,
           unit: "ml",
           notes: parsed.data.notes || null,
+          itemName: snapshotItemName(existing.name),
+          idempotencyKey: parsed.data.idempotencyKey ?? null,
           userId: session.user.id,
         },
       }),
@@ -158,11 +161,12 @@ export async function logPaintUsage(paintId: string, input: unknown): Promise<Ac
         data: { usedML: { increment: parsed.data.amount } },
       }),
     ]);
-
-    revalidatePath("/paints");
-    revalidatePath("/dashboard");
-    return { success: true, data: undefined };
-  } catch {
-    return { success: false, error: "Failed to log usage" };
+  } catch (err) {
+    // Same dialog submitted again: already applied, and the rolled-back retry deducted nothing.
+    if (!(parsed.data.idempotencyKey && isUniqueViolation(err))) return { success: false, error: "Failed to log usage" };
   }
+
+  revalidatePath("/paints");
+  revalidatePath("/dashboard");
+  return { success: true, data: undefined };
 }

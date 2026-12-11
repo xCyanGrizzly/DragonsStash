@@ -197,7 +197,7 @@ export function PaintTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Paint"
-        description="This will permanently delete this paint and all its usage logs."
+        description="This will permanently delete this paint. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -208,8 +208,8 @@ export function PaintTable({
           onOpenChange={(open) => !open && setUsagePaint(null)}
           itemName={usagePaint.name}
           unit="ml"
-          onSubmit={async (amount, notes) => {
-            const result = await logPaintUsage(usagePaint.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logPaintUsage(usagePaint.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

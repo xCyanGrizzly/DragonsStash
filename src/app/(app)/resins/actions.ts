@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resinSchema } from "@/schemas/resin.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
+import { isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
 import { resinUnitLabel } from "@/lib/resin/resin";
@@ -153,6 +154,8 @@ export async function logResinUsage(resinId: string, input: unknown): Promise<Ac
           amount: parsed.data.amount,
           unit: resinUnitLabel(existing.unit),
           notes: parsed.data.notes || null,
+          itemName: snapshotItemName(existing.name),
+          idempotencyKey: parsed.data.idempotencyKey ?? null,
           userId: session.user.id,
         },
       }),
@@ -161,11 +164,12 @@ export async function logResinUsage(resinId: string, input: unknown): Promise<Ac
         data: { usedML: { increment: parsed.data.amount } },
       }),
     ]);
-
-    revalidatePath("/resins");
-    revalidatePath("/dashboard");
-    return { success: true, data: undefined };
-  } catch {
-    return { success: false, error: "Failed to log usage" };
+  } catch (err) {
+    // Same dialog submitted again: already applied, and the rolled-back retry deducted nothing.
+    if (!(parsed.data.idempotencyKey && isUniqueViolation(err))) return { success: false, error: "Failed to log usage" };
   }
+
+  revalidatePath("/resins");
+  revalidatePath("/dashboard");
+  return { success: true, data: undefined };
 }

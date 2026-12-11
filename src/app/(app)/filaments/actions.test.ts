@@ -78,6 +78,15 @@ describe("filament actions", () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
+  it("treats a repeated usage key as already applied", async () => {
+    signedIn("user-1");
+    prismaMock.filament.findFirst.mockResolvedValue({ id: "f1", name: "PLA Basic Black" });
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }));
+    expect(await logFilamentUsage("f1", { amount: 25, idempotencyKey: "0b6f6a0e-3c1b-4f5e-9a51-6a1d8e9c2f10" }))
+      .toEqual({ success: true, data: undefined });
+    expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({ itemName: "PLA Basic Black", idempotencyKey: "0b6f6a0e-3c1b-4f5e-9a51-6a1d8e9c2f10" });
+  });
+
   it("links a created filament to a FILAMENT catalogue variant and keeps the user's cost", async () => {
     signedIn("user-1");
     prismaMock.productVariant.findFirst.mockResolvedValue({ id: "v1", status: "ACTIVE", product: { status: "ACTIVE" } });

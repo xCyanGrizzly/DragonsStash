@@ -5,7 +5,7 @@ vi.mock("@/lib/auth", () => import("@/test/mocks").then((m) => ({ auth: m.authMo
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { createPaint } from "./actions";
+import { createPaint, logPaintUsage } from "./actions";
 
 const valid = { name: "Abaddon Black", brand: "Warhammer", line: "Base", color: "Abaddon Black", colorHex: "#231F20", finish: "Matte", volumeML: 12, usedML: 0 };
 
@@ -38,5 +38,36 @@ describe("createPaint catalogue link", () => {
     prismaMock.paint.create.mockResolvedValue({ id: "paint-1" });
     await createPaint(valid);
     expect(prismaMock.paint.create.mock.calls[0][0].data.catalogueVariantId).toBeNull();
+  });
+});
+
+describe("logPaintUsage idempotency", () => {
+  const KEY = "0b6f6a0e-3c1b-4f5e-9a51-6a1d8e9c2f10";
+
+  it("stores the key and the item-name snapshot", async () => {
+    signedIn("user-1");
+    prismaMock.paint.findFirst.mockResolvedValue({ id: "p1", name: "Abaddon Black" });
+    expect(await logPaintUsage("p1", { amount: 1, idempotencyKey: KEY })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.paint.findFirst).toHaveBeenCalledWith({ where: { id: "p1", userId: "user-1" } });
+    expect(prismaMock.usageLog.create.mock.calls[0][0].data).toMatchObject({
+      itemType: "PAINT", paintId: "p1", amount: 1, unit: "ml", itemName: "Abaddon Black", idempotencyKey: KEY, userId: "user-1",
+    });
+    expect(prismaMock.paint.update).toHaveBeenCalledWith({ where: { id: "p1" }, data: { usedML: { increment: 1 } } });
+  });
+
+  it("returns success without a second deduction when the key was already used", async () => {
+    signedIn("user-1");
+    prismaMock.paint.findFirst.mockResolvedValue({ id: "p1", name: "Abaddon Black" });
+    expect(await logPaintUsage("p1", { amount: 1, idempotencyKey: KEY })).toEqual({ success: true, data: undefined });
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }));
+    expect(await logPaintUsage("p1", { amount: 1, idempotencyKey: KEY })).toEqual({ success: true, data: undefined });
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2);
+    expect(prismaMock.paint.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a key that is not a UUID", async () => {
+    signedIn("user-1");
+    expect(await logPaintUsage("p1", { amount: 1, idempotencyKey: "1" })).toEqual({ success: false, error: "Validation failed" });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 });

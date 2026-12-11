@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { filamentSchema } from "@/schemas/filament.schema";
 import { usageLogSchema } from "@/schemas/usage-log.schema";
+import { isUniqueViolation, snapshotItemName } from "@/lib/usage/idempotency";
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/types/api.types";
 import { resolveCatalogueVariantId } from "@/data/catalogue.queries";
@@ -160,6 +161,8 @@ export async function logFilamentUsage(
           amount: parsed.data.amount,
           unit: "g",
           notes: parsed.data.notes || null,
+          itemName: snapshotItemName(existing.name),
+          idempotencyKey: parsed.data.idempotencyKey ?? null,
           userId: session.user.id,
         },
       }),
@@ -168,11 +171,12 @@ export async function logFilamentUsage(
         data: { usedWeight: { increment: parsed.data.amount } },
       }),
     ]);
-
-    revalidatePath("/filaments");
-    revalidatePath("/dashboard");
-    return { success: true, data: undefined };
-  } catch {
-    return { success: false, error: "Failed to log usage" };
+  } catch (err) {
+    // Same dialog submitted again: already applied, and the rolled-back retry deducted nothing.
+    if (!(parsed.data.idempotencyKey && isUniqueViolation(err))) return { success: false, error: "Failed to log usage" };
   }
+
+  revalidatePath("/filaments");
+  revalidatePath("/dashboard");
+  return { success: true, data: undefined };
 }

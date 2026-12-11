@@ -195,7 +195,7 @@ export function FilamentTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Filament"
-        description="This will permanently delete this filament spool and all its usage logs."
+        description="This will permanently delete this filament spool. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -206,8 +206,8 @@ export function FilamentTable({
           onOpenChange={(open) => !open && setUsageFilament(null)}
           itemName={usageFilament.name}
           unit="g"
-          onSubmit={async (amount, notes) => {
-            const result = await logFilamentUsage(usageFilament.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logFilamentUsage(usageFilament.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

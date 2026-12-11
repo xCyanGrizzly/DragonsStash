@@ -196,7 +196,7 @@ export function ResinTable({
         open={!!deleteId}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Delete Resin"
-        description="This will permanently delete this resin bottle and all its usage logs."
+        description="This will permanently delete this resin bottle. Its usage history is kept."
         onConfirm={handleDelete}
         isLoading={isPending}
       />
@@ -207,8 +207,8 @@ export function ResinTable({
           onOpenChange={(open) => !open && setUsageResin(null)}
           itemName={usageResin.name}
           unit={resinUnitLabel(usageResin.unit)}
-          onSubmit={async (amount, notes) => {
-            const result = await logResinUsage(usageResin.id, { amount, notes });
+          onSubmit={async (amount, notes, idempotencyKey) => {
+            const result = await logResinUsage(usageResin.id, { amount, notes, idempotencyKey });
             return result;
           }}
         />

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { resinUnitLabel } from "@/lib/resin/resin";
+import { usageItemName } from "@/lib/usage/item-name";
 import type { DataTableSearchParams } from "@/types/table.types";
 
 // ─── Item picker data ─────────────────────────────────
@@ -99,8 +100,7 @@ export async function getUsageLogs(userId: string, params: UsageSearchParams) {
   const data: UsageLogRow[] = logs.map((log: any) => ({
     id: log.id,
     itemType: log.itemType,
-    itemName:
-      log.filament?.name ?? log.resin?.name ?? log.paint?.name ?? log.supply?.name ?? "Unknown",
+    itemName: usageItemName(log),
     amount: log.amount,
     unit: log.unit,
     notes: log.notes,

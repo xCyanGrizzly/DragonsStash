@@ -355,17 +355,22 @@ model UsageLog {
   notes     String?  @db.Text
   createdAt DateTime @default(now())
   userId    String
+  /// Client-generated UUID (one per dialog open). A repeat is "already applied", never a second deduction.
+  idempotencyKey String? @db.VarChar(64)
+  /// Item name at logging time; shown with "(deleted)" once the item is gone.
+  itemName  String?  @db.VarChar(128)
 
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  filament   Filament? @relation(fields: [filamentId], references: [id], onDelete: Cascade)
+  filament   Filament? @relation(fields: [filamentId], references: [id], onDelete: SetNull)
   filamentId String?
-  resin      Resin?    @relation(fields: [resinId], references: [id], onDelete: Cascade)
+  resin      Resin?    @relation(fields: [resinId], references: [id], onDelete: SetNull)
   resinId    String?
-  paint      Paint?    @relation(fields: [paintId], references: [id], onDelete: Cascade)
+  paint      Paint?    @relation(fields: [paintId], references: [id], onDelete: SetNull)
   paintId    String?
-  supply     Supply?   @relation(fields: [supplyId], references: [id], onDelete: Cascade)
+  supply     Supply?   @relation(fields: [supplyId], references: [id], onDelete: SetNull)
   supplyId   String?
 
+  @@unique([userId, idempotencyKey])
   @@index([userId])
   @@index([itemType, itemId])
   @@index([createdAt])

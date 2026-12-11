@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod/v4";
@@ -36,7 +36,8 @@ interface UsageLogDialogProps {
   onOpenChange: (open: boolean) => void;
   itemName: string;
   unit: string;
-  onSubmit: (amount: number, notes?: string) => Promise<{ success: boolean; error?: string }>;
+  /** idempotencyKey is generated once per dialog open and reused for retries of the same entry. */
+  onSubmit: (amount: number, notes: string | undefined, idempotencyKey: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 export function UsageLogDialog({
@@ -54,9 +55,14 @@ export function UsageLogDialog({
     defaultValues: { amount: 0, notes: "" },
   });
 
+  // The tables mount this dialog per opened item, so one ref = one key per dialog open.
+  const keyRef = useRef<string | null>(null);
+
   function handleSubmit(values: UsageInput) {
+    keyRef.current ??= crypto.randomUUID();
+    const idempotencyKey = keyRef.current;
     startTransition(async () => {
-      const result = await onSubmit(values.amount, values.notes);
+      const result = await onSubmit(values.amount, values.notes, idempotencyKey);
 
       if (!result.success) {
         toast.error(result.error || "Failed to log usage");
@@ -64,6 +70,7 @@ export function UsageLogDialog({
       }
 
       toast.success("Usage logged successfully");
+      keyRef.current = null;
       form.reset();
       onOpenChange(false);
     });

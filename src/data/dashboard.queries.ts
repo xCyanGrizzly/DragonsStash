@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { resinUnitLabel } from "@/lib/resin/resin";
+import { usageItemName } from "@/lib/usage/item-name";
 
 interface LowStockItem {
   id: string;
@@ -190,8 +191,7 @@ export async function getDashboardStats(
     unit: log.unit,
     notes: log.notes,
     createdAt: log.createdAt,
-    itemName:
-      log.filament?.name ?? log.resin?.name ?? log.paint?.name ?? log.supply?.name ?? "Unknown",
+    itemName: usageItemName(log),
   }));
 
   return {
