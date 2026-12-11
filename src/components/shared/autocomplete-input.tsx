@@ -111,6 +111,27 @@ export function AutocompleteInput({
     setActiveIndex(-1);
   }
 
+  // When this input lives inside a Radix Dialog (e.g. the filament modal), Radix's own
+  // useEscapeKeydown listens on document in the capture phase and would close the whole
+  // dialog before our own onKeyDown ever sees Escape. A window-capture listener runs
+  // before document's, so while the dropdown is open we intercept Escape there, mark it
+  // handled (preventDefault + stopPropagation — Radix's DismissableLayer checks
+  // defaultPrevented and skips onDismiss when set), and step back instead of closing the
+  // dialog. Only registered while open, so a closed dropdown still lets Escape close the
+  // dialog as before.
+  useEffect(() => {
+    if (!isOpen) return;
+    function handleEscapeCapture(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (sizeFor) backToColours();
+      else setIsOpen(false);
+    }
+    window.addEventListener("keydown", handleEscapeCapture, { capture: true });
+    return () => window.removeEventListener("keydown", handleEscapeCapture, { capture: true });
+  }, [isOpen, sizeFor]);
+
   function handleSelect(item: CatalogItem) {
     const selected = directSelection(item);
     if (!selected) {
@@ -137,10 +158,9 @@ export function AutocompleteInput({
     } else if (e.key === "Enter" && activeIndex >= 0) {
       e.preventDefault();
       handleSelect(options[activeIndex]);
-    } else if (e.key === "Escape") {
-      if (sizeFor) backToColours();
-      else setIsOpen(false);
     }
+    // Escape is handled by the window-capture listener above, ahead of Radix's own
+    // document-capture dialog-dismiss listener.
   }
 
   function getSubLabel(item: CatalogItem): string | null {
