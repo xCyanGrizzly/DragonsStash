@@ -16,10 +16,16 @@ export const MATCH_BAND_NAMES = ["close", "near", "loose"] as const satisfies re
 const NEUTRAL_CHROMA = 0.04;
 const BROWN_MAX_L = 0.55;
 
+/** Normalises a hue to 0..360 (wrapping); a non-finite hue (e.g. NaN) becomes 0. */
+function normaliseHue(h: number): number {
+  if (!Number.isFinite(h)) return 0;
+  return ((h % 360) + 360) % 360;
+}
+
 /** Hue family (fixed bounds, lower bound inclusive); neutrals below C 0.04; dark red/orange is brown. */
 export function colourFamily(c: Oklch): ColourFamily {
   if (c.C < NEUTRAL_CHROMA) return c.L < 0.3 ? "black" : c.L >= 0.85 ? "white" : "grey";
-  const h = c.h;
+  const h = normaliseHue(c.h);
   let family: ColourFamily =
     h >= 335 || h < 15 ? "pink"
     : h < 45 ? "red"

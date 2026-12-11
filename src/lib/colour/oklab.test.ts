@@ -29,6 +29,11 @@ const GOLDEN: [string, number, number, number, number, number, string, string][]
   ["#2F4F4F", 0.402963, -0.036306, -0.010245, 0.037724, 195.757696, "grey", "dark"],
   ["#A32F26", 0.481604, 0.134885, 0.073519, 0.153619, 28.59261, "brown", "mid"],
   ["#3D3E3D", 0.362532, -0.001782, 0.001223, 0.002161, 145.530794, "grey", "dark"],
+  // Linear segment of the sRGB gamma curve (channels 0x01-0x0A use c / 12.92), plus the first
+  // channel value on the power branch (0x0B), so the low end of the curve is exercised too.
+  ["#0A0A0A", 0.144788, 0, 0, 0, 0, "black", "dark"],
+  ["#050A08", 0.13734, -0.010671, 0.00173, 0.01081, 170.790258, "black", "dark"],
+  ["#0B0B0B", 0.149577, 0, 0, 0, 0, "black", "dark"],
 ];
 
 /** ΔE samples: [from, to, ΔE]. */

@@ -37,6 +37,12 @@ describe("colourFamily", () => {
     expect(at(355, 0.3)).toBe("pink");
   });
 
+  it("normalises hues outside 0..360", () => {
+    expect(at(400)).toBe(at(40));
+    expect(at(-20)).toBe(at(340));
+    expect(at(360)).toBe(at(0));
+  });
+
   it("classifies low chroma as black, grey or white by lightness", () => {
     expect(colourFamily({ L: 0.2999, C: 0.0399, h: 30 })).toBe("black");
     expect(colourFamily({ L: 0.3, C: 0.0399, h: 30 })).toBe("grey");
