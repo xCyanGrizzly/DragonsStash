@@ -14,13 +14,24 @@ type Brands = { id: string; name: string }[];
 
 export function NewGoalButton({ brands, disabled }: { brands: Brands; disabled: boolean }) {
   const [open, setOpen] = useState(false);
+  // Bumped on every open and used as the dialog's key, so the form remounts fresh instead of
+  // keeping react-hook-form's state from the last time it was open.
+  const [openCount, setOpenCount] = useState(0);
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)} disabled={disabled} title={disabled ? `You have ${MAX_GOALS} goals` : undefined}>
+      <Button
+        size="sm"
+        onClick={() => {
+          setOpenCount((n) => n + 1);
+          setOpen(true);
+        }}
+        disabled={disabled}
+        title={disabled ? `You have ${MAX_GOALS} goals` : undefined}
+      >
         <Plus className="mr-2 h-4 w-4" />
         New goal
       </Button>
-      <GoalFormDialog open={open} onOpenChange={setOpen} brands={brands} />
+      <GoalFormDialog key={openCount} open={open} onOpenChange={setOpen} brands={brands} />
     </>
   );
 }
@@ -28,6 +39,7 @@ export function NewGoalButton({ brands, disabled }: { brands: Brands; disabled: 
 export function GoalCardActions({ goal, brands, hasDismissed }: { goal: GoalFormGoal; brands: Brands; hasDismissed: boolean }) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
+  const [editOpenCount, setEditOpenCount] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -63,7 +75,15 @@ export function GoalCardActions({ goal, brands, hasDismissed }: { goal: GoalForm
           <span className="sr-only">Reset dismissals</span>
         </Button>
       )}
-      <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} title="Edit goal">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          setEditOpenCount((n) => n + 1);
+          setEditOpen(true);
+        }}
+        title="Edit goal"
+      >
         <Pencil className="h-4 w-4" />
         <span className="sr-only">Edit goal</span>
       </Button>
@@ -71,7 +91,7 @@ export function GoalCardActions({ goal, brands, hasDismissed }: { goal: GoalForm
         <Trash2 className="h-4 w-4" />
         <span className="sr-only">Delete goal</span>
       </Button>
-      <GoalFormDialog open={editOpen} onOpenChange={setEditOpen} brands={brands} goal={goal} />
+      <GoalFormDialog key={editOpenCount} open={editOpen} onOpenChange={setEditOpen} brands={brands} goal={goal} />
       <DeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
