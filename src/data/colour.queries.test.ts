@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prismaMock } from "@/test/mocks";
 import { hexToOklab } from "@/lib/colour/oklab";
+import { NONE_TYPES, TECHNICAL_TYPE, TRANSLUCENT_TYPES, catalogueSpecialtyClass } from "@/lib/colour/specialty";
+import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { getSimilarPaints, specialtyWhere } from "./colour.queries";
+import { effectiveLab, getSimilarPaints, specialtyWhere } from "./colour.queries";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -12,15 +14,37 @@ function paint(id: string, hex: string, finish = "Matte", extra: Record<string, 
   return { id, name: `Paint ${id}`, brand: "Citadel", colorHex: hex, finish, catalogueVariantId: null, catalogueVariant: null, ...extra };
 }
 
-function variant(id: string, hex: string, product: Record<string, unknown> = {}, status = "ACTIVE") {
+/** `colourComputedFrom` defaults to the current hex (the common, non-stale case). */
+function variant(id: string, hex: string, product: Record<string, unknown> = {}, status = "ACTIVE", colourComputedFrom: string | null = hex) {
   const lab = hexToOklab(hex)!;
   return {
-    id, colorHex: hex, status, oklabL: lab.L, oklabA: lab.a, oklabB: lab.b,
+    id, colorHex: hex, status, oklabL: lab.L, oklabA: lab.a, oklabB: lab.b, colourComputedFrom,
     product: {
       name: `Cat ${id}`, status: "ACTIVE", paintType: "opaque", metallic: false,
       brand: { name: "Vallejo" }, range: { name: "Model Color" }, ...product,
     },
   };
+}
+
+/** Evaluates a `specialtyWhere` result against a plain product, matching Prisma/SQL semantics (NOT IN never matches NULL). */
+function matchesWhere(where: Prisma.CatalogueProductWhereInput, product: { paintType: string | null; metallic: boolean }): boolean {
+  if (where.metallic !== undefined && where.metallic !== product.metallic) return false;
+  if ("paintType" in where && !matchesCondition(where.paintType, product.paintType)) return false;
+  if (where.OR) {
+    const conds = where.OR as Prisma.CatalogueProductWhereInput[];
+    if (!conds.some((c) => matchesWhere(c, product))) return false;
+  }
+  return true;
+}
+
+function matchesCondition(cond: unknown, value: string | null): boolean {
+  if (cond === undefined) return true;
+  if (cond === null) return value === null;
+  if (typeof cond === "string") return value === cond;
+  const c = cond as { in?: readonly string[]; notIn?: readonly string[] };
+  if (c.in) return value !== null && c.in.includes(value);
+  if (c.notIn) return value !== null && !c.notIn.includes(value);
+  throw new Error(`unhandled condition: ${JSON.stringify(cond)}`);
 }
 
 describe("specialtyWhere", () => {
@@ -34,6 +58,16 @@ describe("specialtyWhere", () => {
       OR: [{ paintType: null }, { paintType: { notIn: ["contrast", "wash", "glaze", "ink", "technical", "varnish", "medium"] } }],
     });
   });
+
+  const paintTypes = [null, "", ...TRANSLUCENT_TYPES, ...NONE_TYPES, TECHNICAL_TYPE, "opaque", "primer"];
+  it.each(paintTypes.flatMap((paintType) => [true, false].map((metallic) => [paintType, metallic] as const)))(
+    "agrees with catalogueSpecialtyClass for paintType=%s metallic=%s",
+    (paintType, metallic) => {
+      const product = { paintType, metallic };
+      const cls = catalogueSpecialtyClass(product);
+      expect(matchesWhere(specialtyWhere(cls), product)).toBe(true);
+    },
+  );
 });
 
 describe("getSimilarPaints", () => {
@@ -135,5 +169,92 @@ describe("getSimilarPaints", () => {
     expect(where.product.AND).toEqual([specialtyWhere("OPAQUE")]);
     expect(res!.catalogue.map((c) => [c.variantId, c.owned, c.discontinued])).toEqual([["v-own", 2, false], ["v-old", 0, true]]);
     expect(res!.owned.map((o) => o.id)).toEqual(["p1", "p2"]);
+  });
+
+  it("excludes a paint source's own linked catalogue variant from the catalogue candidate query", async () => {
+    prismaMock.paint.findFirst.mockResolvedValue(paint("p1", "#2050A0", "Matte", { catalogueVariantId: "v-own" }));
+    prismaMock.paint.findMany.mockResolvedValue([]);
+    prismaMock.productVariant.findMany.mockResolvedValue([variant("v-own", "#2050A0")]);
+
+    await getSimilarPaints("user-1", { paintId: "p1" });
+
+    const where = prismaMock.productVariant.findMany.mock.calls[0][0].where;
+    expect(where.id).toEqual({ not: "v-own" });
+  });
+
+  it("badges a DISCONTINUED variant whose product is still ACTIVE", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({
+      id: "v-src", colorHex: "#2050A0", product: { name: "Blue", paintType: null, metallic: false, brand: { name: "Vallejo" } },
+    });
+    prismaMock.paint.findMany.mockResolvedValue([]);
+    prismaMock.productVariant.findMany.mockResolvedValue([variant("v-disc", "#2050A0", {}, "DISCONTINUED")]);
+
+    const res = await getSimilarPaints("user-1", { variantId: "v-src" });
+
+    expect(res!.catalogue).toMatchObject([{ variantId: "v-disc", discontinued: true }]);
+  });
+
+  it("returns nothing for a NONE variant source and runs no candidate queries", async () => {
+    prismaMock.productVariant.findFirst.mockResolvedValue({
+      id: "v1", colorHex: "#445566", product: { name: "Varnish", paintType: "varnish", metallic: false, brand: { name: "X" } },
+    });
+
+    const res = await getSimilarPaints("user-1", { variantId: "v1" });
+
+    expect(res).toEqual({
+      source: { name: "Varnish", brandName: "X", colorHex: "#445566", specialtyClass: "NONE" },
+      owned: [],
+      catalogue: [],
+    });
+    expect(prismaMock.paint.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.productVariant.findMany).not.toHaveBeenCalled();
+  });
+
+  it("ranks a catalogue candidate on its current hex, not a stale stored OKLab", async () => {
+    prismaMock.paint.findFirst.mockResolvedValue(paint("p1", "#2050A0"));
+    prismaMock.paint.findMany.mockResolvedValue([]);
+    const staleLab = hexToOklab("#204F9F")!;
+    prismaMock.productVariant.findMany.mockResolvedValue([
+      {
+        id: "v-stale",
+        colorHex: "#2050A0",
+        status: "ACTIVE",
+        oklabL: staleLab.L,
+        oklabA: staleLab.a,
+        oklabB: staleLab.b,
+        colourComputedFrom: "#204F9F",
+        product: { name: "Stale", status: "ACTIVE", paintType: null, metallic: false, brand: { name: "X" }, range: null },
+      },
+    ]);
+
+    const res = await getSimilarPaints("user-1", { paintId: "p1" });
+
+    // The source and the candidate share the same current hex, so the exact-ranked ΔE must be 0 —
+    // it would be a small but non-zero value if the stale stored columns were used instead.
+    expect(res!.catalogue[0]).toMatchObject({ variantId: "v-stale", band: "close" });
+    expect(res!.catalogue[0].deltaE).toBeCloseTo(0, 10);
+  });
+});
+
+describe("effectiveLab", () => {
+  it("uses the stored OKLab when colourComputedFrom matches the current hex", () => {
+    const lab = hexToOklab("#112233")!;
+    expect(
+      effectiveLab({ colorHex: "#112233", colourComputedFrom: "#112233", oklabL: lab.L, oklabA: lab.a, oklabB: lab.b }),
+    ).toEqual(lab);
+  });
+
+  it("recomputes from the current hex when colourComputedFrom is stale or missing", () => {
+    const lab = hexToOklab("#112233")!;
+    expect(
+      effectiveLab({ colorHex: "#112233", colourComputedFrom: "#000000", oklabL: 0.9, oklabA: 0.9, oklabB: 0.9 }),
+    ).toEqual(lab);
+    expect(
+      effectiveLab({ colorHex: "#112233", colourComputedFrom: null, oklabL: null, oklabA: null, oklabB: null }),
+    ).toEqual(lab);
+  });
+
+  it("returns null when the current hex is invalid and there's no fresh fallback", () => {
+    expect(effectiveLab({ colorHex: null, colourComputedFrom: null, oklabL: null, oklabA: null, oklabB: null })).toBeNull();
   });
 });

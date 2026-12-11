@@ -218,6 +218,7 @@ export function CatalogBrowser({
                       target="_blank"
                       rel="noopener"
                       onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
                       className="shrink-0 text-xs text-muted-foreground underline"
                     >
                       Similar

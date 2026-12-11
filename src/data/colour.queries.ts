@@ -22,7 +22,11 @@ import type {
 export const LISTED = { not: "UNLISTED" as const };
 export const SIMILAR_LIMIT = 8;
 const ID_MAX = 64;
-/** Cap on catalogue rows read from one OKLab box (the whole paint catalogue is ~5,400 rows). */
+/**
+ * Cap on catalogue rows read from one OKLab box (the whole paint catalogue is ~5,400 rows).
+ * A safety valve, not a correctness bound: today's boxes are far below it. Tasks 8-10 reuse
+ * this shape and should keep the same cap rather than removing it.
+ */
 const BOX_TAKE = 2000;
 /** Cap on owned paints loaded for colour work. */
 const OWNED_TAKE = 5000;
@@ -61,6 +65,26 @@ export function oklabBoxWhere(lab: Oklab, radius: number = MATCH_BANDS.loose): P
 
 export function storedLab(v: { oklabL: number | null; oklabA: number | null; oklabB: number | null }): Oklab | null {
   return v.oklabL === null || v.oklabA === null || v.oklabB === null ? null : { L: v.oklabL, a: v.oklabA, b: v.oklabB };
+}
+
+/**
+ * The variant's OKLab for ranking: the stored worker columns when they were computed from the
+ * current `colorHex`, otherwise recomputed from `colorHex` directly. A manual hex edit (or a
+ * worker fill that hasn't run yet) leaves `colourComputedFrom` behind `colorHex`, and ranking
+ * must never use that stale stored colour. Tasks 8-10 reuse this.
+ */
+export function effectiveLab(v: {
+  colorHex: string | null;
+  colourComputedFrom: string | null;
+  oklabL: number | null;
+  oklabA: number | null;
+  oklabB: number | null;
+}): Oklab | null {
+  if (v.colourComputedFrom === v.colorHex) {
+    const stored = storedLab(v);
+    if (stored) return stored;
+  }
+  return hexToOklab(v.colorHex);
 }
 
 const OWNED_PAINT_SELECT = {
@@ -112,6 +136,7 @@ export const CATALOGUE_PAINT_SELECT = {
   oklabL: true,
   oklabA: true,
   oklabB: true,
+  colourComputedFrom: true,
   product: {
     select: {
       name: true,
@@ -197,7 +222,7 @@ export async function getSimilarPaints(userId: string, source: SimilarSource): P
   const counts = ownedCountsByVariant(owned);
   const catalogueMatches: SimilarCataloguePaint[] = rankColourMatches(
     src,
-    variants.map((v) => ({ item: v, lab: storedLab(v), specialtyClass: catalogueSpecialtyClass(v.product) })),
+    variants.map((v) => ({ item: v, lab: effectiveLab(v), specialtyClass: catalogueSpecialtyClass(v.product) })),
     { limit: SIMILAR_LIMIT },
   ).map((m) => ({ ...toCataloguePaintSummary(m.item, counts), deltaE: m.deltaE, band: m.band }));
 
