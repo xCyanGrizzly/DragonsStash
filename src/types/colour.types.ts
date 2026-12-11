@@ -1,6 +1,7 @@
 import type { ColourFamily, LightnessBand, MatchBand } from "@/lib/colour/classify";
 import type { Oklab } from "@/lib/colour/oklab";
 import type { SpecialtyClass } from "@/lib/colour/specialty";
+import type { GoalClass } from "@/schemas/colour-goal.schema";
 
 /** One of the session user's non-archived paints with its app-computed colour. */
 export interface OwnedPaintColour {
@@ -95,4 +96,31 @@ export interface ColourGapsResult {
   /** Gaps hidden by a dismissal. */
   dismissedCount: number;
   gaps: ColourGap[];
+}
+
+export interface GoalSuggestion extends ColourSuggestion {
+  match: ColourMatchInfo;
+}
+
+export interface GoalTargetView {
+  id: string;
+  label: string;
+  hex: string;
+  tolerance: MatchBand;
+  specialtyClass: GoalClass;
+  position: number;
+  /** Nearest owned paint of the class within the tolerance. */
+  covered: { paintId: string; name: string; brand: string; colorHex: string; match: ColourMatchInfo } | null;
+  /** Only for uncovered targets: up to 5, nearest first. */
+  suggestions: GoalSuggestion[];
+  /** Suggestions within tolerance hidden by a dismissal. */
+  dismissedCount: number;
+}
+
+export interface ColourGoalView {
+  id: string;
+  name: string;
+  note: string | null;
+  preferredBrandIds: string[];
+  targets: GoalTargetView[];
 }

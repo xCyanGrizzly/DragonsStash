@@ -48,6 +48,7 @@ model User {
   showcase         Showcase?
   giftReservations GiftReservation[]
   colourDismissals ColourSuggestionDismissal[]
+  colourGoals      ColourGoal[]
 }
 
 model Account {
@@ -1170,6 +1171,42 @@ model ColourSuggestionDismissal {
 
   @@unique([userId, key])
   @@map("colour_suggestion_dismissals")
+}
+
+/// A private colour goal (e.g. a triad). Written only by the app; never shown in the showcase.
+model ColourGoal {
+  id                String   @id @default(cuid())
+  userId            String
+  name              String   @db.VarChar(80)
+  note              String?  @db.VarChar(500)
+  /// Catalogue brand ids; empty = any brand.
+  preferredBrandIds String[] @default([])
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targets ColourGoalTarget[]
+
+  @@index([userId])
+  @@map("colour_goals")
+}
+
+model ColourGoalTarget {
+  id             String @id @default(cuid())
+  goalId         String
+  label          String @db.VarChar(40)
+  /// #RRGGBB
+  hex            String @db.VarChar(7)
+  /// close | near | loose (validated by Zod)
+  tolerance      String @default("near") @db.VarChar(8)
+  /// OPAQUE | METALLIC | TRANSLUCENT | TECHNICAL (validated by Zod)
+  specialtyClass String @default("OPAQUE") @db.VarChar(16)
+  position       Int
+
+  goal ColourGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@map("colour_goal_targets")
 }
 
 model CatalogueSyncRun {

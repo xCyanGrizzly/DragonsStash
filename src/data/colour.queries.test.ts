@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { effectiveLab, getColourGaps, getExplorerOptions, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
+import { effectiveLab, getColourGaps, getColourGoals, getExplorerOptions, getPaintExplorer, getSimilarPaints, oklabBoxWhere, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
 import type { ExplorerFilters } from "@/schemas/paint-explorer.schema";
 
 beforeEach(() => vi.clearAllMocks());
@@ -516,5 +516,78 @@ describe("getColourGaps", () => {
 
     expect(res.gaps.map((g) => g.key)).toEqual(["gap:white:light:OPAQUE"]);
     expect(res.gaps[0].suggestions.map((s) => s.variantId)).toEqual(["v-stale"]);
+  });
+});
+
+describe("getColourGoals", () => {
+  function goal(targets: Record<string, unknown>[], extra: Record<string, unknown> = {}) {
+    return { id: "g1", name: "Blues", note: null, preferredBrandIds: [], targets, ...extra };
+  }
+  function target(id: string, hex: string, extra: Record<string, unknown> = {}) {
+    return { id, label: `T ${id}`, hex, tolerance: "near", specialtyClass: "OPAQUE", position: 0, ...extra };
+  }
+  function mockGoals(opts: { goals: unknown[]; paints?: unknown[]; dismissed?: string[]; variants?: unknown[] }) {
+    prismaMock.colourGoal.findMany.mockResolvedValue(opts.goals);
+    prismaMock.paint.findMany.mockResolvedValue(opts.paints ?? []);
+    prismaMock.wishlistItem.findMany.mockResolvedValue([]);
+    prismaMock.colourSuggestionDismissal.findMany.mockResolvedValue((opts.dismissed ?? []).map((key) => ({ key })));
+    prismaMock.productVariant.findMany.mockResolvedValue(opts.variants ?? []);
+  }
+
+  it("reads only the session user's goals and stops when there are none", async () => {
+    mockGoals({ goals: [] });
+    expect(await getColourGoals("user-1")).toEqual([]);
+    expect(prismaMock.colourGoal.findMany.mock.calls[0][0]).toMatchObject({ where: { userId: "user-1" }, take: 50 });
+    expect(prismaMock.paint.findMany).not.toHaveBeenCalled();
+  });
+
+  it("marks a target covered by the nearest owned paint within its tolerance and reads no catalogue", async () => {
+    mockGoals({
+      goals: [goal([target("t1", "#1E4E9E", { tolerance: "close" }), target("t2", "#1E4E9E", { tolerance: "bogus", specialtyClass: "NONE" })])],
+      paints: [paint("p1", "#2050A0"), paint("p2", "#2050A0", "Metallic")],
+    });
+
+    const [g] = await getColourGoals("user-1");
+
+    expect(g.targets[0]).toMatchObject({ tolerance: "close", specialtyClass: "OPAQUE", suggestions: [] });
+    expect(g.targets[0].covered).toMatchObject({ paintId: "p1", name: "Paint p1", match: { band: "close" } });
+    expect(g.targets[0].covered!.match.deltaE).toBeCloseTo(0.0066, 3);
+    // Unknown stored values read back as near / OPAQUE.
+    expect(g.targets[1]).toMatchObject({ tolerance: "near", specialtyClass: "OPAQUE", covered: { paintId: "p1" } });
+    expect(prismaMock.productVariant.findMany).not.toHaveBeenCalled();
+  });
+
+  it("suggests ACTIVE same-class paints within tolerance from preferred brands, skipping owned and dismissed ones", async () => {
+    const b1 = (extra: Record<string, unknown> = {}) => ({ brandId: "b1", ...extra });
+    mockGoals({
+      goals: [goal([target("t1", "#9CC3F0")], { preferredBrandIds: ["b1"] })],
+      paints: [paint("p1", "#C00000", "Matte", { catalogueVariantId: "v-f" })],
+      dismissed: ["suggest:target-t1:v-g"],
+      variants: [
+        variant("v-a", "#94BEEC", b1()),
+        variant("v-b", "#A8CCF2", b1()),
+        variant("v-c", "#B0D0F4", { brandId: "b2" }),
+        variant("v-d", "#8FB8E8", b1({ metallic: true })),
+        variant("v-e", "#7FAEE0", b1()),
+        variant("v-f", "#9DC4F1", b1()),
+        variant("v-g", "#98C0EE", b1()),
+        variant("v-h", "#88B4E6", b1()),
+        variant("v-i", "#A0C6F0", b1()),
+      ],
+    });
+
+    const [g] = await getColourGoals("user-1");
+
+    expect(prismaMock.productVariant.findMany.mock.calls[0][0].where).toEqual({
+      status: "ACTIVE",
+      product: { kind: "PAINT", status: "ACTIVE" },
+      OR: [oklabBoxWhere(hexToOklab("#9CC3F0")!, 0.06)],
+    });
+    const t = g.targets[0];
+    expect(t.covered).toBeNull();
+    expect(t.suggestions.map((s) => s.variantId)).toEqual(["v-i", "v-a", "v-b", "v-h"]);
+    expect(t.suggestions[0]).toMatchObject({ match: { band: "close" }, dismissKey: "suggest:target-t1:v-i", wishlisted: false });
+    expect(t.suggestions[3].match.band).toBe("near");
+    expect(t.dismissedCount).toBe(1);
   });
 });

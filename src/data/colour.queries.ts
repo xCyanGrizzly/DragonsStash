@@ -12,8 +12,9 @@ import {
   type ColourCell,
 } from "@/lib/colour/classify";
 import { SPECIALTY_LABELS, formatDeltaE } from "@/lib/colour/labels";
-import { gapContext, gapKey, suggestionKey } from "@/lib/colour/dismissal-keys";
+import { gapContext, gapKey, suggestionKey, targetContext } from "@/lib/colour/dismissal-keys";
 import type { GapFilters } from "@/schemas/colour-gaps.schema";
+import { MAX_GOALS, parseGoalClass, parseTolerance } from "@/schemas/colour-goal.schema";
 import {
   NONE_TYPES,
   TECHNICAL_TYPE,
@@ -30,6 +31,9 @@ import type {
   CataloguePaintSummary,
   ColourGap,
   ColourGapsResult,
+  ColourGoalView,
+  GoalSuggestion,
+  GoalTargetView,
   ExplorerOptions,
   ExplorerResult,
   ExplorerRow,
@@ -473,4 +477,118 @@ export async function getColourGaps(userId: string, f: GapFilters): Promise<Colo
     dismissedCount,
     gaps,
   };
+}
+
+const GOAL_SUGGESTIONS = 5;
+/** Cap on catalogue rows read for all uncovered targets together. */
+const GOAL_TAKE = 10_000;
+
+const GOAL_SELECT = {
+  id: true,
+  name: true,
+  note: true,
+  preferredBrandIds: true,
+  targets: {
+    select: { id: true, label: true, hex: true, tolerance: true, specialtyClass: true, position: true },
+    orderBy: [{ position: "asc" }, { id: "asc" }],
+  },
+} satisfies Prisma.ColourGoalSelect;
+
+const GOAL_VARIANT_SELECT = {
+  ...CATALOGUE_PAINT_SELECT,
+  product: { select: { ...CATALOGUE_PAINT_SELECT.product.select, brandId: true } },
+} satisfies Prisma.ProductVariantSelect;
+
+/** The session user's goals, each target either covered by an owned paint or with catalogue suggestions. */
+export async function getColourGoals(userId: string): Promise<ColourGoalView[]> {
+  const goals = await prisma.colourGoal.findMany({
+    where: { userId },
+    select: GOAL_SELECT,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: MAX_GOALS,
+  });
+  if (goals.length === 0) return [];
+
+  const [owned, wishlisted, dismissals] = await Promise.all([
+    getOwnedPaintColours(userId),
+    getWishlistedVariantIds(userId),
+    prisma.colourSuggestionDismissal.findMany({
+      where: { userId },
+      select: { key: true },
+      orderBy: { id: "asc" },
+      take: DISMISSAL_TAKE,
+    }),
+  ]);
+  const dismissed = new Set(dismissals.map((d) => d.key));
+  const counts = ownedCountsByVariant(owned);
+  const ownedCandidates = owned.map((o) => ({ item: o, lab: o.lab, specialtyClass: o.specialtyClass }));
+
+  const prepared = goals.map((g) => ({
+    g,
+    targets: g.targets.map((t) => {
+      const tolerance = parseTolerance(t.tolerance);
+      const specialtyClass = parseGoalClass(t.specialtyClass);
+      const lab = hexToOklab(t.hex);
+      const [best] = rankColourMatches({ lab, specialtyClass }, ownedCandidates, {
+        maxDeltaE: MATCH_BANDS[tolerance],
+        limit: 1,
+      });
+      return { t, tolerance, specialtyClass, lab, best: best ?? null };
+    }),
+  }));
+
+  const open = prepared.flatMap((p) => p.targets).filter((x) => x.best === null && x.lab !== null);
+  const variants = open.length
+    ? await prisma.productVariant.findMany({
+        where: {
+          status: "ACTIVE",
+          product: { kind: "PAINT", status: "ACTIVE" },
+          OR: open.map((x) => oklabBoxWhere(x.lab!, MATCH_BANDS[x.tolerance])),
+        },
+        select: GOAL_VARIANT_SELECT,
+        orderBy: { id: "asc" },
+        take: GOAL_TAKE,
+      })
+    : [];
+  const candidates = variants.map((v) => ({ item: v, lab: storedLab(v), specialtyClass: catalogueSpecialtyClass(v.product) }));
+
+  return prepared.map(({ g, targets }) => {
+    const brands = new Set(g.preferredBrandIds);
+    const pool = brands.size ? candidates.filter((c) => brands.has(c.item.product.brandId)) : candidates;
+
+    const views: GoalTargetView[] = targets.map(({ t, tolerance, specialtyClass, lab, best }) => {
+      const base = { id: t.id, label: t.label, hex: t.hex, tolerance, specialtyClass, position: t.position };
+      if (best) {
+        const p = best.item;
+        return {
+          ...base,
+          covered: { paintId: p.id, name: p.name, brand: p.brand, colorHex: p.colorHex, match: { deltaE: best.deltaE, band: best.band } },
+          suggestions: [],
+          dismissedCount: 0,
+        };
+      }
+      const context = targetContext(t.id);
+      const suggestions: GoalSuggestion[] = [];
+      let dismissedCount = 0;
+      for (const m of rankColourMatches({ lab, specialtyClass }, pool, { maxDeltaE: MATCH_BANDS[tolerance] })) {
+        if (counts.has(m.item.id)) continue;
+        const dismissKey = suggestionKey(context, m.item.id);
+        if (dismissed.has(dismissKey)) {
+          dismissedCount++;
+          continue;
+        }
+        if (suggestions.length < GOAL_SUGGESTIONS) {
+          suggestions.push({
+            ...toCataloguePaintSummary(m.item, counts),
+            wishlisted: wishlisted.has(m.item.id),
+            dismissKey,
+            match: { deltaE: m.deltaE, band: m.band },
+          });
+        }
+      }
+      return { ...base, covered: null, suggestions, dismissedCount };
+    });
+
+    return { id: g.id, name: g.name, note: g.note, preferredBrandIds: g.preferredBrandIds, targets: views };
+  });
 }
