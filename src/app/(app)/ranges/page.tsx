@@ -4,35 +4,77 @@ import { auth } from "@/lib/auth";
 import { PageHeader } from "@/components/shared/page-header";
 import { ColorSwatch } from "@/components/shared/color-swatch";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getRangeProgress, getNewInFollowedRanges, getAllPaintRanges } from "@/data/range-progress.queries";
+import {
+  getRangeProgress,
+  getNewInFollowedRanges,
+  getAllPaintRanges,
+  type BrowsableRange,
+  type NewRelease,
+} from "@/data/range-progress.queries";
+import { getAllFilamentRanges, getFilamentRangeProgress } from "@/data/filament-range.queries";
 import { FollowButton } from "./_components/follow-button";
 
 export const dynamic = "force-dynamic";
 
-export default async function RangesPage() {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
+interface RangesPageProps {
+  searchParams: Promise<{ kind?: string | string[] }>;
+}
 
-  const [ranges, fresh, allRanges] = await Promise.all([
-    getRangeProgress(session.user.id),
-    getNewInFollowedRanges(session.user.id),
-    getAllPaintRanges(session.user.id),
-  ]);
-
-  const byBrand = new Map<string, typeof allRanges>();
-  for (const r of allRanges) {
+function groupByBrand(ranges: BrowsableRange[]): Map<string, BrowsableRange[]> {
+  const byBrand = new Map<string, BrowsableRange[]>();
+  for (const r of ranges) {
     const list = byBrand.get(r.brandName);
     if (list) list.push(r);
     else byBrand.set(r.brandName, [r]);
   }
+  return byBrand;
+}
+
+function BrandRanges({ ranges }: { ranges: BrowsableRange[] }) {
+  return (
+    <div className="space-y-1">
+      {ranges.map((r) => (
+        <div key={r.rangeId} className="flex items-center justify-between gap-2">
+          <Link href={`/ranges/${r.rangeId}`} className="text-sm hover:underline">
+            {r.rangeName}{r.discontinued ? " · discontinued" : ""}
+          </Link>
+          <FollowButton rangeId={r.rangeId} followed={r.followed} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default async function RangesPage({ searchParams }: RangesPageProps) {
+  const session = await auth();
+  if (!session?.user?.id) redirect("/login");
+  const userId = session.user.id;
+  const filament = (await searchParams).kind === "filament";
+
+  const [ranges, fresh, allRanges] = filament
+    ? await Promise.all([getFilamentRangeProgress(userId), Promise.resolve<NewRelease[]>([]), getAllFilamentRanges(userId)])
+    : await Promise.all([getRangeProgress(userId), getNewInFollowedRanges(userId), getAllPaintRanges(userId)]);
+  const byBrand = groupByBrand(allRanges);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Ranges"
-        description="How complete your paint ranges are, counted from paints linked to the catalogue."
-      />
+        description={
+          filament
+            ? "How complete your filament lines are, counted in colours (not spools or sizes) from filaments linked to the catalogue."
+            : "How complete your paint ranges are, counted from paints linked to the catalogue."
+        }
+      >
+        <Button variant={filament ? "outline" : "default"} size="sm" asChild>
+          <Link href="/ranges">Paints</Link>
+        </Button>
+        <Button variant={filament ? "default" : "outline"} size="sm" asChild>
+          <Link href="/ranges?kind=filament">Filament</Link>
+        </Button>
+      </PageHeader>
 
       {fresh.length > 0 && (
         <Card>
@@ -53,10 +95,17 @@ export default async function RangesPage() {
       )}
 
       {ranges.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No ranges yet. Link your paints to the catalogue on{" "}
-          <Link href="/paints/link" className="underline">Match paints</Link>, or pick paints from the catalogue when adding them.
-        </p>
+        filament ? (
+          <p className="text-sm text-muted-foreground">
+            No filament lines yet. Link your filaments to the catalogue on{" "}
+            <Link href="/filaments/link" className="underline">Match filaments</Link>, or follow a line below.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No ranges yet. Link your paints to the catalogue on{" "}
+            <Link href="/paints/link" className="underline">Match paints</Link>, or pick paints from the catalogue when adding them.
+          </p>
+        )
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {ranges.map((r) => {
@@ -74,7 +123,9 @@ export default async function RangesPage() {
                   <div className="h-2 w-full overflow-hidden rounded bg-muted" aria-hidden>
                     <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
                   </div>
-                  <p className="text-xs text-muted-foreground">{r.owned} of {r.total} owned ({pct}%)</p>
+                  <p className="text-xs text-muted-foreground">
+                    {r.owned} of {r.total} {filament ? "colours " : ""}owned ({pct}%)
+                  </p>
                 </CardContent>
               </Card>
             );
@@ -85,24 +136,25 @@ export default async function RangesPage() {
       {byBrand.size > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">All paint ranges</CardTitle>
+            <CardTitle className="text-base">{filament ? "All filament lines" : "All paint ranges"}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {[...byBrand.entries()].map(([brandName, brandRanges]) => (
-              <div key={brandName} className="space-y-2">
-                <p className="text-sm font-medium">{brandName}</p>
-                <div className="space-y-1">
-                  {brandRanges.map((r) => (
-                    <div key={r.rangeId} className="flex items-center justify-between gap-2">
-                      <Link href={`/ranges/${r.rangeId}`} className="text-sm hover:underline">
-                        {r.rangeName}{r.discontinued ? " · discontinued" : ""}
-                      </Link>
-                      <FollowButton rangeId={r.rangeId} followed={r.followed} />
-                    </div>
-                  ))}
+            {[...byBrand.entries()].map(([brandName, brandRanges]) =>
+              filament ? (
+                // 167 brands and ~2,100 lines: collapsed per brand.
+                <details key={brandName} className="space-y-2">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {brandName} <span className="text-muted-foreground">({brandRanges.length})</span>
+                  </summary>
+                  <BrandRanges ranges={brandRanges} />
+                </details>
+              ) : (
+                <div key={brandName} className="space-y-2">
+                  <p className="text-sm font-medium">{brandName}</p>
+                  <BrandRanges ranges={brandRanges} />
                 </div>
-              </div>
-            ))}
+              ),
+            )}
           </CardContent>
         </Card>
       )}

@@ -15,11 +15,14 @@ describe("followRange", () => {
     expect(await followRange("r1")).toEqual({ success: false, error: "Unauthorized" });
   });
 
-  it("refuses a range that is not a paint range", async () => {
+  it("refuses a range that is not a paint range or a filament line", async () => {
     signedIn("user-1");
     prismaMock.productRange.findFirst.mockResolvedValue(null);
-    expect(await followRange("r-filament")).toEqual({ success: false, error: "Not found" });
-    expect(prismaMock.productRange.findFirst.mock.calls[0][0].where).toEqual({ id: "r-filament", kind: "PAINT" });
+    expect(await followRange("r-other")).toEqual({ success: false, error: "Not found" });
+    expect(prismaMock.productRange.findFirst.mock.calls[0][0].where).toEqual({
+      id: "r-other",
+      kind: { in: ["PAINT", "FILAMENT"] },
+    });
     expect(prismaMock.rangeFollow.upsert).not.toHaveBeenCalled();
   });
 

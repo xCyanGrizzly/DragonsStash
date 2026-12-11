@@ -14,7 +14,10 @@ export async function followRange(rangeId: string): Promise<ActionResult> {
   if (!session?.user?.id) return { success: false, error: "Unauthorized" };
   if (!isValidId(rangeId)) return { success: false, error: "Not found" };
 
-  const range = await prisma.productRange.findFirst({ where: { id: rangeId, kind: "PAINT" }, select: { id: true } });
+  const range = await prisma.productRange.findFirst({
+    where: { id: rangeId, kind: { in: ["PAINT", "FILAMENT"] } },
+    select: { id: true },
+  });
   if (!range) return { success: false, error: "Not found" };
 
   try {
