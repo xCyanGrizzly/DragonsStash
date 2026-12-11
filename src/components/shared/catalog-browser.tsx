@@ -124,7 +124,7 @@ export function CatalogBrowser({
     return null;
   }
 
-  /** cmdk filters rows by this text, so a size row reuses its colour's text to stay visible. */
+  /** The server does the filtering (shouldFilter is off). The value only needs to be unique per row for cmdk's keyboard selection. */
   function searchValue(item: CatalogItem): string {
     return `${item.name} ${item.brand} ${item.color ?? ""} ${getSubLabel(item) ?? ""} ${item.id}`;
   }
@@ -139,6 +139,7 @@ export function CatalogBrowser({
       onOpenChange={onOpenChange}
       title={`Browse ${TYPE_LABELS[type]} Catalog`}
       description={`Search and select a product to auto-fill the form`}
+      shouldFilter={false}
     >
       <CommandInput
         placeholder={`Search ${TYPE_LABELS[type].toLowerCase()}...`}
