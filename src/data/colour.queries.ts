@@ -1,7 +1,19 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { hexToOklab, type Oklab } from "@/lib/colour/oklab";
-import { MATCH_BANDS } from "@/lib/colour/classify";
+import { deltaE, hexToOklab, oklabToOklch, type Oklab } from "@/lib/colour/oklab";
+import {
+  COLOUR_CELLS,
+  MATCH_BANDS,
+  cellCentre,
+  cellKey,
+  cellLabel,
+  colourFamily,
+  lightnessBand,
+  type ColourCell,
+} from "@/lib/colour/classify";
+import { SPECIALTY_LABELS, formatDeltaE } from "@/lib/colour/labels";
+import { gapContext, gapKey, suggestionKey } from "@/lib/colour/dismissal-keys";
+import type { GapFilters } from "@/schemas/colour-gaps.schema";
 import {
   NONE_TYPES,
   TECHNICAL_TYPE,
@@ -10,12 +22,14 @@ import {
   paintSpecialtyClass,
   type SpecialtyClass,
 } from "@/lib/colour/specialty";
-import { rankColourMatches } from "@/lib/colour/match";
+import { nearestColour, rankColourMatches } from "@/lib/colour/match";
 import { isNewRelease, NEW_RELEASE_WINDOW_DAYS } from "@/lib/catalogue/new-release";
 import { sourceBaselines } from "@/data/range-progress.queries";
 import { EXPLORER_PER_PAGE, type ExplorerFilters } from "@/schemas/paint-explorer.schema";
 import type {
   CataloguePaintSummary,
+  ColourGap,
+  ColourGapsResult,
   ExplorerOptions,
   ExplorerResult,
   ExplorerRow,
@@ -344,4 +358,113 @@ export async function getExplorerOptions(brandId?: string): Promise<ExplorerOpti
       : Promise.resolve([]),
   ]);
   return { brands, ranges };
+}
+
+const GAP_SUGGESTIONS = 5;
+/** Cap on catalogue rows read for the gap grid (the whole paint catalogue is ~5,400 rows). */
+const GAP_TAKE = 10_000;
+const DISMISSAL_TAKE = 5_000;
+
+const GAP_VARIANT_SELECT = {
+  ...CATALOGUE_PAINT_SELECT,
+  colourFamily: true,
+  lightnessBand: true,
+} satisfies Prisma.ProductVariantSelect;
+
+function cellOfLab(lab: Oklab): ColourCell {
+  return { family: colourFamily(oklabToOklch(lab)), band: lightnessBand(lab.L) };
+}
+
+function gapExplanation(
+  cell: ColourCell,
+  cls: SpecialtyClass,
+  nearest: { item: OwnedPaintColour; deltaE: number } | null,
+): string {
+  const head = `No ${cellLabel(cell)}.`;
+  return nearest
+    ? `${head} Nearest owned: ${nearest.item.name}, ${formatDeltaE(nearest.deltaE)}`
+    : `${head} You own no ${SPECIALTY_LABELS[cls].toLowerCase()} paints with a known colour yet.`;
+}
+
+export async function getColourGaps(userId: string, f: GapFilters): Promise<ColourGapsResult> {
+  const productAnd: Prisma.CatalogueProductWhereInput[] = [specialtyWhere(f.specialty)];
+  if (f.brandIds.length) productAnd.push({ brandId: { in: f.brandIds } });
+  if (f.paintTypes.length) productAnd.push({ paintType: { in: f.paintTypes } });
+
+  const [owned, wishlisted, dismissals, variants] = await Promise.all([
+    getOwnedPaintColours(userId),
+    getWishlistedVariantIds(userId),
+    prisma.colourSuggestionDismissal.findMany({ where: { userId }, select: { key: true }, take: DISMISSAL_TAKE }),
+    prisma.productVariant.findMany({
+      where: {
+        status: "ACTIVE",
+        oklabL: { not: null },
+        colourFamily: { not: null },
+        lightnessBand: { not: null },
+        product: { kind: "PAINT", status: "ACTIVE", AND: productAnd },
+      },
+      select: GAP_VARIANT_SELECT,
+      take: GAP_TAKE,
+    }),
+  ]);
+
+  const dismissed = new Set(dismissals.map((d) => d.key));
+  const counts = ownedCountsByVariant(owned);
+  const ofClass = owned.filter(
+    (o): o is OwnedPaintColour & { lab: Oklab } => o.lab !== null && o.specialtyClass === f.specialty,
+  );
+  const covered = new Set(ofClass.map((o) => cellKey(cellOfLab(o.lab))));
+  const ownedCandidates = ofClass.map((o) => ({ item: o, lab: o.lab, specialtyClass: o.specialtyClass }));
+
+  const byCell = new Map<string, { v: (typeof variants)[number]; lab: Oklab }[]>();
+  for (const v of variants) {
+    const lab = effectiveLab(v);
+    if (!lab || !v.colourFamily || !v.lightnessBand) continue;
+    const k = `${v.colourFamily}:${v.lightnessBand}`;
+    const list = byCell.get(k);
+    if (list) list.push({ v, lab });
+    else byCell.set(k, [{ v, lab }]);
+  }
+
+  const gaps: ColourGap[] = [];
+  let dismissedCount = 0;
+  for (const cell of COLOUR_CELLS) {
+    const ck = cellKey(cell);
+    const inCell = byCell.get(ck) ?? [];
+    if (covered.has(ck) || inCell.length === 0) continue;
+    const key = gapKey(cell, f.specialty);
+    if (dismissed.has(key)) {
+      dismissedCount++;
+      continue;
+    }
+    const centre = cellCentre(cell);
+    const context = gapContext(cell, f.specialty);
+    const suggestions = inCell
+      .filter(({ v }) => !counts.has(v.id) && !dismissed.has(suggestionKey(context, v.id)))
+      .map((c) => ({ ...c, d: deltaE(centre, c.lab) }))
+      .sort((a, b) => a.d - b.d || a.v.id.localeCompare(b.v.id))
+      .slice(0, GAP_SUGGESTIONS)
+      .map(({ v }) => ({
+        ...toCataloguePaintSummary(v, counts),
+        wishlisted: wishlisted.has(v.id),
+        dismissKey: suggestionKey(context, v.id),
+      }));
+    gaps.push({
+      family: cell.family,
+      band: cell.band,
+      label: cellLabel(cell),
+      key,
+      explanation: gapExplanation(cell, f.specialty, nearestColour({ lab: centre, specialtyClass: f.specialty }, ownedCandidates)),
+      catalogueCount: inCell.length,
+      suggestions,
+    });
+  }
+
+  return {
+    specialty: f.specialty,
+    ownedCount: ofClass.length,
+    unknownCount: owned.filter((o) => o.lab === null).length,
+    dismissedCount,
+    gaps,
+  };
 }

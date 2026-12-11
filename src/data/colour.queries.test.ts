@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prismaMock } from "@/test/mocks";
 import { hexToOklab } from "@/lib/colour/oklab";
+import { colourFamily, lightnessBand } from "@/lib/colour/classify";
+import { oklabToOklch } from "@/lib/colour/oklab";
 import { NONE_TYPES, SPECIALTY_CLASSES, TECHNICAL_TYPE, TRANSLUCENT_TYPES, catalogueSpecialtyClass } from "@/lib/colour/specialty";
 import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { effectiveLab, getExplorerOptions, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
+import { effectiveLab, getColourGaps, getExplorerOptions, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
 import type { ExplorerFilters } from "@/schemas/paint-explorer.schema";
 
 beforeEach(() => vi.clearAllMocks());
@@ -399,5 +401,100 @@ describe("getExplorerOptions", () => {
     prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
     expect(await getExplorerOptions()).toEqual({ brands: [], ranges: [] });
     expect(prismaMock.productRange.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("getColourGaps", () => {
+  const opaque = { specialty: "OPAQUE" as const, brandIds: [], paintTypes: [] };
+
+  /** A catalogue variant with the family and band the worker would store. */
+  function gapVariant(id: string, hex: string, product: Record<string, unknown> = {}) {
+    const lab = hexToOklab(hex)!;
+    return { ...variant(id, hex, product), colourFamily: colourFamily(oklabToOklch(lab)), lightnessBand: lightnessBand(lab.L) };
+  }
+
+  function mockGaps(opts: { paints?: unknown[]; wishes?: unknown[]; dismissed?: string[]; variants?: unknown[] }) {
+    prismaMock.paint.findMany.mockResolvedValue(opts.paints ?? []);
+    prismaMock.wishlistItem.findMany.mockResolvedValue(opts.wishes ?? []);
+    prismaMock.colourSuggestionDismissal.findMany.mockResolvedValue((opts.dismissed ?? []).map((key) => ({ key })));
+    prismaMock.productVariant.findMany.mockResolvedValue(opts.variants ?? []);
+  }
+
+  it("reports a gap only where nothing owned of the class sits and the catalogue has an ACTIVE paint", async () => {
+    mockGaps({
+      paints: [paint("p1", "#2050A0")],
+      variants: [gapVariant("v-dark", "#1E4E9E"), gapVariant("v-light", "#9CC3F0"), gapVariant("v-white", "#F2F2F2")],
+    });
+
+    const res = await getColourGaps("user-1", opaque);
+
+    expect(res.gaps.map((g) => g.key)).toEqual(["gap:blue:light:OPAQUE", "gap:white:light:OPAQUE"]);
+    expect(res.gaps[0]).toMatchObject({
+      label: "light blue",
+      explanation: "No light blue. Nearest owned: Paint p1, ΔE 0.38",
+      catalogueCount: 1,
+    });
+    expect(res).toMatchObject({ specialty: "OPAQUE", ownedCount: 1, unknownCount: 0, dismissedCount: 0 });
+  });
+
+  it("ignores owned paints of another class or with an unknown colour", async () => {
+    mockGaps({
+      paints: [paint("m", "#9CC3F0", "Metallic"), paint("u", "not-a-hex")],
+      variants: [gapVariant("v-light", "#9CC3F0")],
+    });
+
+    const res = await getColourGaps("user-1", opaque);
+
+    expect(res.gaps.map((g) => g.key)).toEqual(["gap:blue:light:OPAQUE"]);
+    expect(res.gaps[0].explanation).toBe("No light blue. You own no opaque paints with a known colour yet.");
+    expect(res).toMatchObject({ ownedCount: 0, unknownCount: 1 });
+  });
+
+  it("reads ACTIVE catalogue paints with the class, brand and type filters, and only the session user's dismissals", async () => {
+    mockGaps({});
+    await getColourGaps("user-1", { specialty: "OPAQUE", brandIds: ["b1"], paintTypes: ["opaque"] });
+    expect(prismaMock.productVariant.findMany.mock.calls[0][0].where).toEqual({
+      status: "ACTIVE",
+      oklabL: { not: null },
+      colourFamily: { not: null },
+      lightnessBand: { not: null },
+      product: {
+        kind: "PAINT",
+        status: "ACTIVE",
+        AND: [specialtyWhere("OPAQUE"), { brandId: { in: ["b1"] } }, { paintType: { in: ["opaque"] } }],
+      },
+    });
+    expect(prismaMock.colourSuggestionDismissal.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1" });
+  });
+
+  it("suggests the five paints nearest the cell centre, skipping owned and dismissed ones", async () => {
+    mockGaps({
+      paints: [paint("p1", "#2050A0", "Matte", { catalogueVariantId: "v-a" })],
+      wishes: [{ catalogueVariantId: "v-d" }],
+      dismissed: ["suggest:gap-blue-light-OPAQUE:v-c"],
+      variants: [
+        gapVariant("v-g", "#7FAEE0"),
+        gapVariant("v-a", "#9CC3F0"),
+        gapVariant("v-f", "#88B4E6"),
+        gapVariant("v-b", "#A8CCF2"),
+        gapVariant("v-c", "#94BEEC"),
+        gapVariant("v-e", "#8FB8E8"),
+        gapVariant("v-d", "#B0D0F4"),
+      ],
+    });
+
+    const [gap] = (await getColourGaps("user-1", opaque)).gaps;
+
+    expect(gap.key).toBe("gap:blue:light:OPAQUE");
+    expect(gap.catalogueCount).toBe(7);
+    expect(gap.suggestions.map((s) => s.variantId)).toEqual(["v-b", "v-d", "v-e", "v-f", "v-g"]);
+    expect(gap.suggestions[1]).toMatchObject({ wishlisted: true, dismissKey: "suggest:gap-blue-light-OPAQUE:v-d" });
+  });
+
+  it("hides a dismissed gap and counts it", async () => {
+    mockGaps({ dismissed: ["gap:blue:light:OPAQUE"], variants: [gapVariant("v-light", "#9CC3F0")] });
+    const res = await getColourGaps("user-1", opaque);
+    expect(res.gaps).toEqual([]);
+    expect(res.dismissedCount).toBe(1);
   });
 });

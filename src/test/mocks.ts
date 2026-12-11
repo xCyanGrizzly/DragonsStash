@@ -48,6 +48,7 @@ export const prismaMock = {
   wishlistItem: delegate(),
   showcase: delegate(),
   giftReservation: delegate(),
+  colourSuggestionDismissal: delegate(),
   user: delegate(),
   $transaction: vi.fn(async (fn: unknown) =>
     typeof fn === "function" ? (fn as (tx: unknown) => unknown)(prismaMock) : Promise.all(fn as unknown[]),

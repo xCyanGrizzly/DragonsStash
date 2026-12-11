@@ -47,6 +47,7 @@ model User {
   wishlistItems    WishlistItem[]
   showcase         Showcase?
   giftReservations GiftReservation[]
+  colourDismissals ColourSuggestionDismissal[]
 }
 
 model Account {
@@ -1155,6 +1156,20 @@ model RangeFollow {
   @@unique([userId, rangeId])
   @@index([rangeId])
   @@map("range_follows")
+}
+
+/// A colour gap or a single suggestion the owner dismissed. Written only by the app.
+model ColourSuggestionDismissal {
+  id        String   @id @default(cuid())
+  userId    String
+  /// gap:<family>:<band>:<class> or suggest:<contextKey>:<variantId>
+  key       String   @db.VarChar(160)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("colour_suggestion_dismissals")
 }
 
 model CatalogueSyncRun {

@@ -1,4 +1,4 @@
-import type { MatchBand } from "@/lib/colour/classify";
+import type { ColourFamily, LightnessBand, MatchBand } from "@/lib/colour/classify";
 import type { Oklab } from "@/lib/colour/oklab";
 import type { SpecialtyClass } from "@/lib/colour/specialty";
 
@@ -64,4 +64,35 @@ export interface ExplorerOptions {
   brands: { id: string; name: string }[];
   /** Ranges of the selected brand; empty until a brand is chosen. */
   ranges: { id: string; name: string }[];
+}
+
+export interface ColourSuggestion extends CataloguePaintSummary {
+  wishlisted: boolean;
+  /** suggest:<gap context>:<variantId> */
+  dismissKey: string;
+}
+
+export interface ColourGap {
+  family: ColourFamily;
+  band: LightnessBand;
+  /** "light blue", "black" */
+  label: string;
+  /** gap:<family>:<band>:<class> */
+  key: string;
+  /** "No light blue. Nearest owned: Ultramarine, ΔE 0.14" */
+  explanation: string;
+  /** ACTIVE catalogue paints of the class in this cell, within the filters. */
+  catalogueCount: number;
+  suggestions: ColourSuggestion[];
+}
+
+export interface ColourGapsResult {
+  specialty: SpecialtyClass;
+  /** Owned paints of the class with a known colour. */
+  ownedCount: number;
+  /** Owned paints of any class without a usable hex: never counted. */
+  unknownCount: number;
+  /** Gaps hidden by a dismissal. */
+  dismissedCount: number;
+  gaps: ColourGap[];
 }
