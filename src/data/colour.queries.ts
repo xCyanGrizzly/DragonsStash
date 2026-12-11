@@ -550,7 +550,7 @@ export async function getColourGoals(userId: string): Promise<ColourGoalView[]> 
         take: GOAL_TAKE,
       })
     : [];
-  const candidates = variants.map((v) => ({ item: v, lab: storedLab(v), specialtyClass: catalogueSpecialtyClass(v.product) }));
+  const candidates = variants.map((v) => ({ item: v, lab: effectiveLab(v), specialtyClass: catalogueSpecialtyClass(v.product) }));
 
   return prepared.map(({ g, targets }) => {
     const brands = new Set(g.preferredBrandIds);

@@ -66,14 +66,14 @@ describe("updateColourGoal", () => {
   it("never touches another user's goal", async () => {
     signedIn("user-1");
     prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
-    prismaMock.colourGoal.findFirst.mockResolvedValue(null);
+    prismaMock.colourGoal.updateMany.mockResolvedValue({ count: 0 });
 
     expect(await updateColourGoal("g-other", input)).toEqual({ success: false, error: "Not found" });
-    expect(prismaMock.colourGoal.findFirst).toHaveBeenCalledWith({
+    expect(prismaMock.colourGoal.updateMany).toHaveBeenCalledWith({
       where: { id: "g-other", userId: "user-1" },
-      select: { targets: { select: { id: true } } },
+      data: { name: "Blues", note: null, preferredBrandIds: [] },
     });
-    expect(prismaMock.colourGoal.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.colourGoalTarget.findMany).not.toHaveBeenCalled();
     expect(prismaMock.colourGoalTarget.deleteMany).not.toHaveBeenCalled();
     expect(prismaMock.colourGoalTarget.createMany).not.toHaveBeenCalled();
     expect(prismaMock.colourSuggestionDismissal.deleteMany).not.toHaveBeenCalled();
@@ -82,8 +82,8 @@ describe("updateColourGoal", () => {
   it("replaces the targets and clears the old targets' dismissals in one transaction", async () => {
     signedIn("user-1");
     prismaMock.catalogueBrand.findMany.mockResolvedValue([{ id: "b1" }]);
-    prismaMock.colourGoal.findFirst.mockResolvedValue({ targets: [{ id: "t-old" }] });
     prismaMock.colourGoal.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.colourGoalTarget.findMany.mockResolvedValue([{ id: "t-old" }]);
     prismaMock.colourGoalTarget.deleteMany.mockResolvedValue({ count: 1 });
     prismaMock.colourGoalTarget.createMany.mockResolvedValue({ count: 2 });
     prismaMock.colourSuggestionDismissal.deleteMany.mockResolvedValue({ count: 0 });
@@ -94,6 +94,7 @@ describe("updateColourGoal", () => {
       where: { id: "g1", userId: "user-1" },
       data: { name: "Blues", note: null, preferredBrandIds: ["b1"] },
     });
+    expect(prismaMock.colourGoalTarget.findMany).toHaveBeenCalledWith({ where: { goalId: "g1" }, select: { id: true } });
     expect(prismaMock.colourGoalTarget.deleteMany).toHaveBeenCalledWith({ where: { goalId: "g1", goal: { userId: "user-1" } } });
     expect(prismaMock.colourGoalTarget.createMany).toHaveBeenCalledWith({
       data: targetRows.map((t) => ({ ...t, goalId: "g1" })),
@@ -110,6 +111,8 @@ describe("deleteColourGoal", () => {
     prismaMock.colourGoal.findFirst.mockResolvedValue(null);
     expect(await deleteColourGoal("g-other")).toEqual({ success: false, error: "Not found" });
     expect(prismaMock.colourGoal.deleteMany).not.toHaveBeenCalled();
+    expect(prismaMock.colourGoalTarget.deleteMany).not.toHaveBeenCalled();
+    expect(prismaMock.colourSuggestionDismissal.deleteMany).not.toHaveBeenCalled();
   });
 
   it("deletes the goal and its dismissals, keyed on the session user", async () => {

@@ -590,4 +590,49 @@ describe("getColourGoals", () => {
     expect(t.suggestions[3].match.band).toBe("near");
     expect(t.dismissedCount).toBe(1);
   });
+
+  it("ranks a stale catalogue row by its current hex, not a stale stored OKLab", async () => {
+    const b1 = (extra: Record<string, unknown> = {}) => ({ brandId: "b1", ...extra });
+    // Stored OKLab (computed from "#98C0EE", itself within tolerance of the target, see the
+    // test above) is stale: the row's current hex has since moved outside the tolerance.
+    const staleFar = { ...variant("v-stale-far", "#98C0EE", b1()), colorHex: "#FF0000" };
+    // Stored OKLab (computed from "#FF0000", far outside the tolerance) is stale the other way:
+    // the row's current hex ("#A0C6F0", within tolerance, see the test above) now matches.
+    const staleNear = { ...variant("v-stale-near", "#FF0000", b1()), colorHex: "#A0C6F0" };
+    mockGoals({
+      goals: [goal([target("t1", "#9CC3F0")])],
+      variants: [staleFar, staleNear],
+    });
+
+    const [g] = await getColourGoals("user-1");
+
+    const ids = g.targets[0].suggestions.map((s) => s.variantId);
+    expect(ids).not.toContain("v-stale-far");
+    expect(ids).toContain("v-stale-near");
+    const near = g.targets[0].suggestions.find((s) => s.variantId === "v-stale-near")!;
+    expect(near.match.band).toBe("close");
+  });
+
+  it("caps the suggestion list at 5, nearest first", async () => {
+    const b1 = (extra: Record<string, unknown> = {}) => ({ brandId: "b1", ...extra });
+    mockGoals({
+      goals: [goal([target("t1", "#9CC3F0")])],
+      variants: [
+        variant("v-a", "#94BEEC", b1()),
+        variant("v-b", "#A8CCF2", b1()),
+        variant("v-f", "#9DC4F1", b1()),
+        variant("v-g", "#98C0EE", b1()),
+        variant("v-h", "#88B4E6", b1()),
+        variant("v-i", "#A0C6F0", b1()),
+      ],
+    });
+
+    const [g] = await getColourGoals("user-1");
+
+    const t = g.targets[0];
+    expect(t.suggestions).toHaveLength(5);
+    expect(t.dismissedCount).toBe(0);
+    const deltas = t.suggestions.map((s) => s.match.deltaE);
+    expect(deltas).toEqual([...deltas].sort((a, b) => a - b));
+  });
 });

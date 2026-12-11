@@ -54,11 +54,10 @@ export async function createColourGoal(input: unknown): Promise<ActionResult<{ i
   if (!parsed.success) return { success: false, error: "Validation failed" };
   const d = parsed.data;
 
-  if ((await prisma.colourGoal.count({ where: { userId } })) >= MAX_GOALS) {
-    return { success: false, error: `You can have at most ${MAX_GOALS} goals` };
-  }
-
   try {
+    if ((await prisma.colourGoal.count({ where: { userId } })) >= MAX_GOALS) {
+      return { success: false, error: `You can have at most ${MAX_GOALS} goals` };
+    }
     const goal = await prisma.colourGoal.create({
       data: {
         userId,
@@ -86,22 +85,23 @@ export async function updateColourGoal(id: string, input: unknown): Promise<Acti
   const parsed = colourGoalSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: "Validation failed" };
   const d = parsed.data;
-  const preferredBrandIds = await paintBrandIds(d.preferredBrandIds);
 
   try {
+    const preferredBrandIds = await paintBrandIds(d.preferredBrandIds);
     const found = await prisma.$transaction(async (tx) => {
-      const goal = await tx.colourGoal.findFirst({ where: { id, userId }, select: OWNED_GOAL_SELECT });
-      if (!goal) return false;
+      // The ownership-keyed updateMany is the sole existence/ownership gate. Old target ids are
+      // only read after it reports a match, so a concurrent delete can't leak another user's rows.
       const res = await tx.colourGoal.updateMany({
         where: { id, userId },
         data: { name: d.name, note: d.note || null, preferredBrandIds },
       });
       if (res.count === 0) return false;
+      const oldTargets = await tx.colourGoalTarget.findMany({ where: { goalId: id }, select: { id: true } });
       await tx.colourGoalTarget.deleteMany({ where: { goalId: id, goal: { userId } } });
       await tx.colourGoalTarget.createMany({ data: targetRows(d.targets).map((t) => ({ ...t, goalId: id })) });
-      if (goal.targets.length) {
+      if (oldTargets.length) {
         await tx.colourSuggestionDismissal.deleteMany({
-          where: targetDismissalsWhere(userId, goal.targets.map((t) => t.id)),
+          where: targetDismissalsWhere(userId, oldTargets.map((t) => t.id)),
         });
       }
       return true;
@@ -148,17 +148,17 @@ export async function resetGoalDismissals(goalId: string): Promise<ActionResult>
   if (!isValidId(goalId)) return { success: false, error: "Not found" };
   const userId = session.user.id;
 
-  const goal = await prisma.colourGoal.findFirst({ where: { id: goalId, userId }, select: OWNED_GOAL_SELECT });
-  if (!goal) return { success: false, error: "Not found" };
+  try {
+    const goal = await prisma.colourGoal.findFirst({ where: { id: goalId, userId }, select: OWNED_GOAL_SELECT });
+    if (!goal) return { success: false, error: "Not found" };
 
-  if (goal.targets.length) {
-    try {
+    if (goal.targets.length) {
       await prisma.colourSuggestionDismissal.deleteMany({
         where: targetDismissalsWhere(userId, goal.targets.map((t) => t.id)),
       });
-    } catch {
-      return { success: false, error: "Could not reset" };
     }
+  } catch {
+    return { success: false, error: "Could not reset" };
   }
   revalidateGoals();
   return { success: true, data: undefined };

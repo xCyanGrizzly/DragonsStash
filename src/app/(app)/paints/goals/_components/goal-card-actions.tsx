@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteDialog } from "@/components/shared/delete-dialog";
+import { MAX_GOALS } from "@/schemas/colour-goal.schema";
 import { deleteColourGoal, resetGoalDismissals } from "../actions";
 import { GoalFormDialog, type GoalFormGoal } from "./goal-form";
 
@@ -15,7 +16,7 @@ export function NewGoalButton({ brands, disabled }: { brands: Brands; disabled: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)} disabled={disabled} title={disabled ? "You have 50 goals" : undefined}>
+      <Button size="sm" onClick={() => setOpen(true)} disabled={disabled} title={disabled ? `You have ${MAX_GOALS} goals` : undefined}>
         <Plus className="mr-2 h-4 w-4" />
         New goal
       </Button>
