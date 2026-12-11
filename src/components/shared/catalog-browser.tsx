@@ -91,10 +91,12 @@ export function CatalogBrowser({
     }
   }, [open, hasFetched, fetchData]);
 
-  // Refetch when brand changes
+  // Refetch when brand changes. `search` is read but deliberately left out of the deps: the
+  // debounced search effect below owns refetching on typing, so this effect only fires on brand.
   useEffect(() => {
     if (!open || !hasFetched) return;
-    fetchData(activeBrand ?? undefined);
+    fetchData(activeBrand ?? undefined, search || undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeBrand, open, hasFetched, fetchData]);
 
   function handleSelect(item: CatalogItem) {
