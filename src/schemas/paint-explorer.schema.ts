@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 import { COLOUR_FAMILIES, LIGHTNESS_BANDS, type ColourFamily, type LightnessBand } from "@/lib/colour/classify";
 import { SPECIALTY_CLASSES, type SpecialtyClass } from "@/lib/colour/specialty";
+import type { ExplorerOptions } from "@/types/colour.types";
 
 /** Paintdex paint types (CatalogueProduct.paintType). */
 export const PAINT_TYPES = ["opaque", "contrast", "wash", "glaze", "ink", "primer", "technical", "varnish", "medium"] as const;
@@ -53,6 +54,19 @@ export function parseExplorerFilters(sp: Record<string, string | string[] | unde
     sort: pick(z.enum(["name", "hue"]), sp.sort) ?? "name",
     page: pick(pageSchema, sp.page) ?? 1,
   };
+}
+
+/**
+ * Drops a brandId or rangeId that doesn't appear in the given options: an unknown/foreign id,
+ * or a range left over from a brand the filters no longer select. Pure — it trusts `options` to
+ * already be scoped to `f.brandId`; when the brandId itself gets dropped here, the caller must
+ * re-fetch options for no brand (so a stale, brand-scoped range list can't let a foreign range
+ * through a second pass) and sanitise again.
+ */
+export function sanitiseExplorerFilters(f: ExplorerFilters, options: ExplorerOptions): ExplorerFilters {
+  const brandId = f.brandId && options.brands.some((b) => b.id === f.brandId) ? f.brandId : undefined;
+  const rangeId = f.rangeId && options.ranges.some((r) => r.id === f.rangeId) ? f.rangeId : undefined;
+  return { ...f, brandId, rangeId };
 }
 
 /** The query string for a filter set, with defaults left out. */

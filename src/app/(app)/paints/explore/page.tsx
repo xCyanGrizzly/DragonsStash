@@ -9,7 +9,7 @@ import { getExplorerOptions, getPaintExplorer } from "@/data/colour.queries";
 import { COLOUR_FAMILIES, LIGHTNESS_BANDS } from "@/lib/colour/classify";
 import { SPECIALTY_CLASSES } from "@/lib/colour/specialty";
 import { SPECIALTY_LABELS } from "@/lib/colour/labels";
-import { EXPLORER_OWNERSHIP, PAINT_TYPES, explorerQuery, parseExplorerFilters } from "@/schemas/paint-explorer.schema";
+import { EXPLORER_OWNERSHIP, PAINT_TYPES, explorerQuery, parseExplorerFilters, sanitiseExplorerFilters } from "@/schemas/paint-explorer.schema";
 import { CataloguePaintRow } from "../_components/catalogue-paint-row";
 
 export const dynamic = "force-dynamic";
@@ -46,8 +46,17 @@ export default async function ExplorePaintsPage({ searchParams }: ExplorePagePro
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const f = parseExplorerFilters(await searchParams);
-  const [result, options] = await Promise.all([getPaintExplorer(session.user.id, f), getExplorerOptions(f.brandId)]);
+  const raw = parseExplorerFilters(await searchParams);
+  let options = await getExplorerOptions(raw.brandId);
+  let f = sanitiseExplorerFilters(raw, options);
+  if (f.brandId !== raw.brandId) {
+    // The brand itself was dropped (unknown id, or one with no listed paints): re-fetch with no
+    // brand so the range list reflects that, then sanitise again — a range left over from the
+    // dropped brand's (now stale) range list must not slip through as "valid".
+    options = await getExplorerOptions(f.brandId);
+    f = sanitiseExplorerFilters(f, options);
+  }
+  const result = await getPaintExplorer(session.user.id, f);
   const pageHref = (page: number) => {
     const q = explorerQuery({ ...f, page });
     return q ? `/paints/explore?${q}` : "/paints/explore";

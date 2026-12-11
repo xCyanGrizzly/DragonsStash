@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => import("@/test/mocks").then((m) => ({ prisma: m.prismaMock })));
 
-import { effectiveLab, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
+import { effectiveLab, getExplorerOptions, getPaintExplorer, getSimilarPaints, specialtyWhere, toCataloguePaintSummary, type CataloguePaintRowData } from "./colour.queries";
 import type { ExplorerFilters } from "@/schemas/paint-explorer.schema";
 
 beforeEach(() => vi.clearAllMocks());
@@ -354,6 +354,14 @@ describe("getPaintExplorer", () => {
     expect(res).toMatchObject({ total: 100, page: 2, pageCount: 3 });
   });
 
+  it("clamps an out-of-range page to the last page", async () => {
+    mockExplorer({ total: 50 });
+    const res = await getPaintExplorer("user-1", { ...base, page: 5 });
+    const args = prismaMock.productVariant.findMany.mock.calls[0][0];
+    expect(args.skip).toBe(48); // (2-1)*48, pageCount = ceil(50/48) = 2
+    expect(res).toMatchObject({ total: 50, page: 2, pageCount: 2 });
+  });
+
   it("maps rows with owned, wishlisted, new and unlisted flags", async () => {
     const now = new Date("2026-12-20T00:00:00Z");
     mockExplorer({
@@ -368,5 +376,28 @@ describe("getPaintExplorer", () => {
       variantId: "v1", name: "Cat v1", brandName: "Vallejo", rangeName: "Model Color", colorHex: "#2050A0",
       discontinued: false, owned: 2, wishlisted: true, isNew: true, unlisted: true,
     }]);
+  });
+});
+
+describe("getExplorerOptions", () => {
+  it("lists listed-PAINT brands, and a brand's PAINT ranges only when a brand id is given", async () => {
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([{ id: "b1", name: "Vallejo" }]);
+    prismaMock.productRange.findMany.mockResolvedValue([{ id: "r1", name: "Model Color" }]);
+
+    expect(await getExplorerOptions("b1")).toEqual({
+      brands: [{ id: "b1", name: "Vallejo" }],
+      ranges: [{ id: "r1", name: "Model Color" }],
+    });
+    expect(prismaMock.catalogueBrand.findMany.mock.calls[0][0]).toMatchObject({
+      where: { products: { some: { kind: "PAINT", status: { not: "UNLISTED" } } } },
+    });
+    expect(prismaMock.productRange.findMany.mock.calls[0][0]).toMatchObject({
+      where: { brandId: "b1", kind: "PAINT" },
+    });
+
+    vi.clearAllMocks();
+    prismaMock.catalogueBrand.findMany.mockResolvedValue([]);
+    expect(await getExplorerOptions()).toEqual({ brands: [], ranges: [] });
+    expect(prismaMock.productRange.findMany).not.toHaveBeenCalled();
   });
 });

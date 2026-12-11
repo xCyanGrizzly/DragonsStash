@@ -42,7 +42,7 @@ export function CataloguePaintRow({ paint, match, wishlisted, isNew, children }:
           <Link href={`/paints/similar?variant=${encodeURIComponent(paint.variantId)}`}>Similar</Link>
         </Button>
       )}
-      <AddToWishlistButton variantId={paint.variantId} />
+      {!paint.unlisted && <AddToWishlistButton variantId={paint.variantId} />}
       {children}
     </div>
   );

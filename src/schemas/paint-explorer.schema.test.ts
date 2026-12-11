@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { explorerQuery, parseExplorerFilters } from "./paint-explorer.schema";
+import { explorerQuery, parseExplorerFilters, sanitiseExplorerFilters } from "./paint-explorer.schema";
+import type { ExplorerFilters } from "./paint-explorer.schema";
+import type { ExplorerOptions } from "@/types/colour.types";
 
 describe("parseExplorerFilters", () => {
   it("keeps valid values and drops invalid ones", () => {
@@ -33,5 +35,33 @@ describe("parseExplorerFilters", () => {
     expect(explorerQuery(f)).toBe("family=blue&fresh=1&sort=hue&page=2");
     expect(explorerQuery({ ...f, page: 1, sort: "name" })).toBe("family=blue&fresh=1");
     expect(parseExplorerFilters(Object.fromEntries(new URLSearchParams(explorerQuery(f))))).toEqual(f);
+  });
+});
+
+describe("sanitiseExplorerFilters", () => {
+  const base: ExplorerFilters = { fresh: false, includeUnlisted: false, sort: "name", page: 1 };
+  const options: ExplorerOptions = { brands: [{ id: "b1", name: "Vallejo" }], ranges: [{ id: "r1", name: "Model Color" }] };
+
+  it("keeps a brand/range pair that matches the options", () => {
+    expect(sanitiseExplorerFilters({ ...base, brandId: "b1", rangeId: "r1" }, options)).toEqual({ ...base, brandId: "b1", rangeId: "r1" });
+  });
+
+  it("drops a range left over from another brand", () => {
+    expect(sanitiseExplorerFilters({ ...base, brandId: "b1", rangeId: "r-other-brand" }, options)).toEqual({
+      ...base, brandId: "b1", rangeId: undefined,
+    });
+  });
+
+  it("drops a range when no brand is selected", () => {
+    expect(sanitiseExplorerFilters({ ...base, rangeId: "r1" }, { brands: options.brands, ranges: [] })).toEqual({
+      ...base, brandId: undefined, rangeId: undefined,
+    });
+  });
+
+  it("drops an unknown brand, and any range along with it", () => {
+    // Options re-fetched for no brand (the caller's job once brandId drops): ranges is empty.
+    expect(
+      sanitiseExplorerFilters({ ...base, brandId: "unknown", rangeId: "r1" }, { brands: options.brands, ranges: [] }),
+    ).toEqual({ ...base, brandId: undefined, rangeId: undefined });
   });
 });

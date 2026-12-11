@@ -306,16 +306,19 @@ export async function getPaintExplorer(userId: string, f: ExplorerFilters, now =
       ? [{ oklchH: { sort: "asc", nulls: "last" } }, { oklabL: "asc" }, { id: "asc" }]
       : [{ product: { name: "asc" } }, { id: "asc" }];
 
-  const [variants, total] = await Promise.all([
-    prisma.productVariant.findMany({
-      where,
-      orderBy,
-      skip: (f.page - 1) * EXPLORER_PER_PAGE,
-      take: EXPLORER_PER_PAGE,
-      select: EXPLORER_SELECT,
-    }),
-    prisma.productVariant.count({ where }),
-  ]);
+  // Count first so an out-of-range page (filters narrowed since the link was made, or a
+  // hand-edited ?page=) can be clamped to the last real page before it's used to compute `skip`.
+  const total = await prisma.productVariant.count({ where });
+  const pageCount = Math.ceil(total / EXPLORER_PER_PAGE);
+  const page = pageCount > 0 ? Math.min(f.page, pageCount) : 1;
+
+  const variants = await prisma.productVariant.findMany({
+    where,
+    orderBy,
+    skip: (page - 1) * EXPLORER_PER_PAGE,
+    take: EXPLORER_PER_PAGE,
+    select: EXPLORER_SELECT,
+  });
 
   const rows: ExplorerRow[] = variants.map((v) => {
     const rec = v.sourceRecords[0];
@@ -325,7 +328,7 @@ export async function getPaintExplorer(userId: string, f: ExplorerFilters, now =
       isNew: rec ? isNewRelease(rec.firstSeenAt, baselines.get(rec.sourceId) ?? null, now) : false,
     };
   });
-  return { rows, total, page: f.page, pageCount: Math.ceil(total / EXPLORER_PER_PAGE) };
+  return { rows, total, page, pageCount };
 }
 
 /** Brand list for the filter form, plus the selected brand's paint ranges. */
