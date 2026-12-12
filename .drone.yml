@@ -7,9 +7,13 @@ trigger:
   branch: [main]
   event: [push]
 
+# The build steps reach the registry over the LAN (extra_hosts): through
+# Cloudflare, image layers over 100 MB are rejected with a 413.
 steps:
   - name: build-app
     image: plugins/docker
+    extra_hosts:
+      - git.samagsteribbe.nl:192.168.68.68
     settings:
       repo: git.samagsteribbe.nl/admin/dragonsstash
       registry: git.samagsteribbe.nl
@@ -27,6 +31,8 @@ steps:
   - name: build-worker
     image: plugins/docker
     depends_on: [clone]
+    extra_hosts:
+      - git.samagsteribbe.nl:192.168.68.68
     settings:
       repo: git.samagsteribbe.nl/admin/dragonsstash-worker
       registry: git.samagsteribbe.nl
@@ -42,6 +48,8 @@ steps:
   - name: build-bot
     image: plugins/docker
     depends_on: [clone]
+    extra_hosts:
+      - git.samagsteribbe.nl:192.168.68.68
     settings:
       repo: git.samagsteribbe.nl/admin/dragonsstash-bot
       registry: git.samagsteribbe.nl
@@ -57,6 +65,8 @@ steps:
   - name: build-backup
     image: plugins/docker
     depends_on: [clone]
+    extra_hosts:
+      - git.samagsteribbe.nl:192.168.68.68
     settings:
       repo: git.samagsteribbe.nl/admin/dragonsstash-backup
       registry: git.samagsteribbe.nl
